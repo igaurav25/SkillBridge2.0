@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "description": "SkillBridge — AI-Powered Job & Internship Platform",
   "scripts": {
-    "test:e2e": "node test_e2e.js",
+    "test:e2e": "node tests/browser-smoke.js",
     "test:cross-platform": "node test_cross_platform.js",
     "mobile:prepare": "cd frontend && npm run build",
     "backend:start": "cd backend && npm start",
@@ -13,7 +13,8 @@
     "ml:start": "cd ml-service && .venv\\Scripts\\python.exe -m uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload",
     "ml:train": "cd ml-service && .venv\\Scripts\\python.exe training/train_models.py",
     "ml:test": "cd ml-service && .venv\\Scripts\\python.exe tests/test_ml_service.py",
-    "test:browser": "node tests/browser-smoke.js"
+    "test:browser": "node tests/browser-smoke.js",
+    "test:legacy-smoke": "node test_e2e.js"
   },
   "keywords": [
     "job-platform",
