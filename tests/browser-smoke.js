@@ -176,8 +176,8 @@ async function main() {
         fail('Login submit button remained disabled after valid credentials were entered');
       } else {
         await submitButton.click();
-        await page.waitForURL((url) => url.pathname === '/dashboard', { timeout: 20000 });
-        log('PASS student demo login reached /dashboard');
+        await page.waitForURL((url) => url.pathname === '/student/dashboard', { timeout: 20000 });
+        log('PASS student demo login reached /student/dashboard');
       }
     }
 
@@ -221,8 +221,9 @@ async function main() {
     async function clearSessionAndOpenLogin() {
       await page.goto(BASE_URL, { waitUntil: 'domcontentloaded' });
       await page.evaluate(() => {
-        localStorage.removeItem('sb_auth_token');
-        localStorage.removeItem('sb_user');
+        // Clear the test browser's full persisted client session, including Capacitor Preferences.
+        localStorage.clear();
+        sessionStorage.clear();
       });
       await page.goto(BASE_URL + '/login', { waitUntil: 'domcontentloaded' });
       await page.locator('input[formControlName="email"]').waitFor({ state: 'visible' });
@@ -238,7 +239,7 @@ async function main() {
     }
 
     // Recruiter portal and route authorization.
-    await loginAs('recruiter@skillbridge.com', 'Password123!', '/recruiter', 'Recruiter');
+    await loginAs('recruiter@skillbridge.com', 'Password123!', '/recruiter/dashboard', 'Recruiter');
     const recruiterRoutes = [
       '/recruiter',
       '/recruiter/dashboard',
@@ -259,7 +260,7 @@ async function main() {
     }
 
     // Admin portal: only the seeded admin identity should access administrator routes.
-    await loginAs('admin@skillbridge.com', 'Password123!', '/admin', 'Admin');
+    await loginAs('admin@skillbridge.com', 'Password123!', '/admin/dashboard', 'Admin');
     const adminRoutes = [
       '/admin',
       '/admin/dashboard',
