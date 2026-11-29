@@ -282,6 +282,14 @@
   </div>
   <div class="dropdown-divider"></div>
   <div class="mobile-links flex flex-col gap-1 p-4">
+    <button
+      type="button"
+      class="mobile-link mobile-search-link"
+      aria-label="Open SkillBridge command palette"
+      (click)="closeMobileMenu(); triggerCommandPalette()"
+    >
+      🔍 Search SkillBridge
+    </button>
     <div class="drawer-section-label">Explore & Practice</div>
     <a routerLink="/jobs" (click)="closeMobileMenu()" routerLinkActive="active" class="mobile-link">💼 Explore Jobs</a>
     <a routerLink="/career-explorer" (click)="closeMobileMenu()" routerLinkActive="active" class="mobile-link">🤖 Career Explorer</a>

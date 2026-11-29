@@ -20,3 +20,7 @@ htmlcov/
 # Playwright screenshots (kept locally on disk per phase)
 tests/screenshots/
 
+
+# Generated Playwright and QA artifacts
+test-results/
+playwright-report/

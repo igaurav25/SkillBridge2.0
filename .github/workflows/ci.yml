@@ -1,4 +1,4 @@
-name: SkillBridge CI
+name: SkillBridge Automated QA
 
 on:
   push:
@@ -7,98 +7,250 @@ on:
       - master
       - 'redesign/**'
       - 'feature/**'
+      - 'qa/**'
   pull_request:
     branches:
       - main
       - master
+  workflow_dispatch:
+
+permissions:
+  contents: read
 
 jobs:
-  backend-test:
-    name: Backend Regression & Security Tests
+  backend-regression:
+    name: Backend API, Database & Security Regression
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout Repository
+      - name: Checkout
         uses: actions/checkout@v4
 
       - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
           node-version: 22
-          cache: 'npm'
+          cache: npm
           cache-dependency-path: backend/package-lock.json
 
-      - name: Install Backend Dependencies
+      - name: Install backend dependencies
         working-directory: backend
-        run: npm ci || npm install
+        # The committed backend lockfile currently lacks dependencies declared in package.json.
+        # npm install resolves that mismatch on the ephemeral runner; no lockfile is committed by CI.
+        run: npm install --no-audit --no-fund
 
-      - name: Run Backend Regression Test Suite
+      - name: Run backend regression suite
         working-directory: backend
         env:
           NODE_ENV: test
-          JWT_SECRET: skillbridge_ci_super_secure_jwt_secret_key_2026_test
+          USE_MEMORY_DB: 'true'
+          JWT_SECRET: skillbridge_ci_only_secret_key_change_before_production_2026
           GEMINI_API_KEY: ''
         run: npm test
 
-  frontend-build:
-    name: Frontend Production Build & Capacitor Sync
+  frontend-production-build:
+    name: Angular 19 Production Build
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout Repository
+      - name: Checkout
         uses: actions/checkout@v4
 
       - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
           node-version: 22
-          cache: 'npm'
+          cache: npm
           cache-dependency-path: frontend/package-lock.json
 
-      - name: Install Frontend Dependencies
+      - name: Install frontend dependencies
         working-directory: frontend
-        run: npm ci || npm install
+        run: npm ci
 
-      - name: Build Frontend for Production (Angular 19)
+      - name: Build Angular production bundle
         working-directory: frontend
-        run: npx ng build --configuration production
+        run: npm run build -- --configuration production
 
-      - name: Verify Capacitor Platform Synchronization
-        working-directory: frontend
-        run: npx cap sync
-
-  e2e-smoke:
-    name: Full-Stack E2E Integration Smoke Tests
+  cross-platform-audit:
+    name: Responsive, PWA & Device Capability Checks
     runs-on: ubuntu-latest
-    needs: [backend-test, frontend-build]
     steps:
-      - name: Checkout Repository
+      - name: Checkout
         uses: actions/checkout@v4
 
       - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
           node-version: 22
+          cache: npm
+          cache-dependency-path: package-lock.json
 
-      - name: Install Backend & Frontend Dependencies
+      - name: Install root QA dependencies
+        run: npm ci
+
+      - name: Run existing cross-platform verification
+        run: npm run test:cross-platform
+
+  ml-service-tests:
+    name: Python ML Service & Model Tests
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: ml-service/requirements.txt
+
+      - name: Install ML service dependencies
+        working-directory: ml-service
         run: |
-          cd backend && (npm ci || npm install)
-          cd ../frontend && (npm ci || npm install)
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
 
-      - name: Build Frontend Production Artifacts
-        working-directory: frontend
-        run: npx ng build --configuration production
+      - name: Run ML service tests
+        working-directory: ml-service
+        run: python -m pytest -q tests
 
-      - name: Start MongoDB & Seed Backend
+  browser-e2e:
+    name: Real Browser E2E, Authentication & Responsive Tests
+    runs-on: ubuntu-latest
+    needs:
+      - backend-regression
+      - frontend-production-build
+      - ml-service-tests
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            backend/package-lock.json
+            frontend/package-lock.json
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: ml-service/requirements.txt
+
+      - name: Install root, backend and frontend dependencies
+        run: |
+          npm ci
+          npm install --no-audit --no-fund --prefix backend
+          npm ci --prefix frontend
+
+      - name: Install ML service dependencies
+        working-directory: ml-service
+        run: pip install -r requirements.txt
+
+      - name: Install Playwright Chromium and system dependencies
+        run: npx playwright install --with-deps chromium
+
+      - name: Start backend with isolated in-memory MongoDB
         working-directory: backend
         env:
           PORT: 5000
           NODE_ENV: test
-          JWT_SECRET: skillbridge_ci_super_secure_jwt_secret_key_2026_test
-          MONGODB_URI: mongodb://127.0.0.1:27017/skillbridge_ci
+          USE_MEMORY_DB: 'true'
+          JWT_SECRET: skillbridge_ci_only_secret_key_change_before_production_2026
+          GEMINI_API_KEY: ''
+          ML_SERVICE_URL: http://127.0.0.1:8000
         run: |
-          # Use local in-memory runner or background node process
-          echo "Starting in-memory backend for CI smoke..."
+          nohup npm start > "$RUNNER_TEMP/skillbridge-backend.log" 2>&1 &
+          echo $! > "$RUNNER_TEMP/skillbridge-backend.pid"
 
-      - name: Run Smoke Verification Script
+      - name: Wait for backend health check
         run: |
-          echo "CI pipeline completed successfully."
+          for attempt in $(seq 1 60); do
+            if curl --fail --silent http://127.0.0.1:5000/api/health; then
+              echo "Backend is healthy."
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "Backend failed to become healthy."
+          cat "$RUNNER_TEMP/skillbridge-backend.log"
+          exit 1
 
+      - name: Start Python ML microservice
+        working-directory: ml-service
+        run: |
+          nohup python -m uvicorn app.main:app --host 127.0.0.1 --port 8000 > "$RUNNER_TEMP/skillbridge-ml.log" 2>&1 &
+          echo $! > "$RUNNER_TEMP/skillbridge-ml.pid"
+
+      - name: Wait for ML service health check
+        run: |
+          for attempt in $(seq 1 60); do
+            if curl --fail --silent http://127.0.0.1:8000/health; then
+              echo "ML service is healthy."
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "ML service failed to become healthy."
+          cat "$RUNNER_TEMP/skillbridge-ml.log"
+          exit 1
+
+      - name: Start Angular application
+        working-directory: frontend
+        run: |
+          nohup npm start -- --host 127.0.0.1 --port 4200 > "$RUNNER_TEMP/skillbridge-frontend.log" 2>&1 &
+          echo $! > "$RUNNER_TEMP/skillbridge-frontend.pid"
+
+      - name: Wait for Angular application
+        run: |
+          for attempt in $(seq 1 90); do
+            if curl --fail --silent http://127.0.0.1:4200/ > /dev/null; then
+              echo "Angular application is responding."
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "Angular application failed to start."
+          cat "$RUNNER_TEMP/skillbridge-frontend.log"
+          exit 1
+
+      - name: Run real browser, role, feature-route and responsive tests
+        env:
+          BASE_URL: http://127.0.0.1:4200
+          API_ORIGIN: http://127.0.0.1:5000
+          ML_ORIGIN: http://127.0.0.1:8000
+        run: npm run test:browser
+
+      - name: Run Lighthouse quality audit
+        if: always()
+        run: |
+          mkdir -p test-results
+          export CHROME_PATH="$(node -p "require('playwright').chromium.executablePath()")"
+          npx lighthouse http://127.0.0.1:4200 \
+            --chrome-flags="--headless --no-sandbox" \
+            --only-categories=performance,accessibility,best-practices,seo \
+            --output=json \
+            --output-path=test-results/lighthouse.json \
+            --quiet || echo "Lighthouse could not complete; inspect runner logs."
+
+      - name: Copy service logs into QA artifact folder
+        if: always()
+        run: |
+          mkdir -p test-results
+          for name in backend ml frontend; do
+            if [ -f "$RUNNER_TEMP/skillbridge-$name.log" ]; then
+              cp "$RUNNER_TEMP/skillbridge-$name.log" "test-results/$name.log"
+            fi
+          done
+
+      - name: Upload QA reports and screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: skillbridge-qa-artifacts
+          if-no-files-found: warn
+          path: test-results/
