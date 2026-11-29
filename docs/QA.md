@@ -28,7 +28,9 @@ Root browser QA dependencies:
 Backend:
 
     cd backend
-    npm ci
+    npm install
+
+Note: the currently committed backend lockfile is missing transitive packages required by the backend package manifest, so use `npm install` until the lockfile is regenerated and committed.
 
 Frontend:
 
