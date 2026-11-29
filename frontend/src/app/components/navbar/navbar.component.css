@@ -472,3 +472,20 @@
   font-weight: 800;
   letter-spacing: 0.02em;
 }
+
+
+/* Ultra-compact phones: move the command palette entry into the workspace drawer. */
+@media (max-width: 360px) {
+  .cmd-trigger-btn {
+    display: none !important;
+  }
+}
+
+.mobile-search-link {
+  width: 100%;
+  border: 0;
+  background: transparent;
+  text-align: left;
+  font: inherit;
+  cursor: pointer;
+}
