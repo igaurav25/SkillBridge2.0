@@ -115,8 +115,14 @@ async function runCrossPlatformVerification() {
   console.log('\n--- 8. Testing Mobile Ergonomics & PWA Install Banner ---');
   assert(fs.existsSync(bottomNavPath), 'BottomNavComponent exists');
   const bottomNavContent = fs.readFileSync(bottomNavPath, 'utf8');
-  assert(bottomNavContent.includes('md:hidden') && bottomNavContent.includes('safe-bottom'),
-    'BottomNavComponent is anchored with safe-area insets and hidden on tablet/desktop');
+  assert(
+    bottomNavContent.includes('position: fixed') &&
+    bottomNavContent.includes('bottom: 0') &&
+    bottomNavContent.includes('env(safe-area-inset-bottom') &&
+    bottomNavContent.includes('@media (min-width: 768px)') &&
+    bottomNavContent.includes('display: none !important'),
+    'BottomNavComponent is fixed to the bottom, respects iOS safe areas, and hides at tablet/desktop widths'
+  );
   assert(fs.existsSync(pwaBannerPath), 'PwaInstallBannerComponent exists');
   const pwaBannerContent = fs.readFileSync(pwaBannerPath, 'utf8');
   assert(pwaBannerContent.includes('beforeinstallprompt') && pwaBannerContent.includes('isIosDevice'),
