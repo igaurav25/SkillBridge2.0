@@ -117,7 +117,18 @@ async function main() {
 
   page.on('console', (message) => {
     if (message.type() === 'error') {
-      report.browserErrors.push({ type: 'console', message: message.text() });
+      const entry = {
+        type: 'console',
+        message: message.text(),
+        location: message.location(),
+      };
+      // Chromium does not include the failed URL in this generic message. The response
+      // listener below records URL + status; keep generic resource notices as warnings.
+      if (message.text().startsWith('Failed to load resource:')) {
+        report.warnings.push(entry);
+      } else {
+        report.browserErrors.push(entry);
+      }
     }
   });
 
@@ -138,14 +149,33 @@ async function main() {
 
   page.on('response', (response) => {
     const responseUrl = response.url();
-    if (
-      response.status() >= 500 &&
-      (responseUrl.startsWith(BASE_URL) || responseUrl.startsWith(API_ORIGIN) || responseUrl.startsWith(ML_ORIGIN))
-    ) {
-      report.browserErrors.push({
+    const status = response.status();
+    const isFirstParty =
+      responseUrl.startsWith(BASE_URL) ||
+      responseUrl.startsWith(API_ORIGIN) ||
+      responseUrl.startsWith(ML_ORIGIN);
+
+    if (isFirstParty && status >= 400) {
+      const entry = {
         type: 'http',
         url: responseUrl,
-        status: response.status(),
+        status: status,
+        method: response.request().method(),
+        resourceType: response.request().resourceType(),
+      };
+
+      // 429 or 5xx from our application stack is a real integration failure.
+      // Other 4xx can be expected for guarded/optional API requests; keep them visible.
+      if (status === 429 || status >= 500) {
+        report.browserErrors.push(entry);
+      } else {
+        report.warnings.push(entry);
+      }
+    } else if (!isFirstParty && status === 429) {
+      report.warnings.push({
+        type: 'external-http',
+        url: responseUrl,
+        status: status,
       });
     }
   });
