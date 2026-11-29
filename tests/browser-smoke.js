@@ -371,11 +371,17 @@ async function main() {
     await browser.close();
   }
 
+  if (report.browserErrors.length) {
+    console.error('\nBrowser errors detected:');
+    for (const error of report.browserErrors) console.error(JSON.stringify(error));
+    fail(report.browserErrors.length + ' browser/network errors were recorded');
+  }
+
   report.finishedAt = new Date().toISOString();
   report.summary = {
     routesTested: report.routes.length,
     routesPassed: report.routes.filter((route) => route.passed).length,
-    viewportWidthsTested: report.responsive.length,
+    viewportChecks: report.responsive.length,
     browserErrors: report.browserErrors.length,
     warnings: report.warnings.length,
     failures: report.failures.length,
@@ -390,12 +396,6 @@ async function main() {
 
   console.log('\n===== SKILLBRIDGE QA SUMMARY =====');
   console.log(JSON.stringify(report.summary, null, 2));
-
-  if (report.browserErrors.length) {
-    console.error('\nBrowser errors detected:');
-    for (const error of report.browserErrors) console.error(JSON.stringify(error));
-    fail(report.browserErrors.length + ' browser/network errors were recorded');
-  }
 
   if (report.failures.length) {
     console.error('\nQA failures:');
