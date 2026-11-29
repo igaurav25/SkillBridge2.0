@@ -8,6 +8,7 @@ const AxeBuilder = axeModule.default || axeModule;
 
 const BASE_URL = (process.env.BASE_URL || 'http://127.0.0.1:4200').replace(/\/$/, '');
 const API_ORIGIN = process.env.API_ORIGIN || 'http://127.0.0.1:5000';
+const ML_ORIGIN = process.env.ML_ORIGIN || 'http://127.0.0.1:8000';
 const ARTIFACT_DIR = path.resolve(process.env.QA_ARTIFACT_DIR || 'test-results');
 const SCREENSHOT_DIR = path.join(ARTIFACT_DIR, 'screenshots');
 
@@ -66,7 +67,9 @@ async function visitRoute(page, route, label) {
 
     const bodyText = (await page.locator('body').innerText()).trim();
     const status = response ? response.status() : null;
-    const passed = Boolean(response && status < 400 && bodyText.length >= 10);
+    const finalPath = new URL(page.url()).pathname;
+    const routeMatched = finalPath === route;
+    const passed = Boolean(response && status < 400 && bodyText.length >= 10 && routeMatched);
 
     if (!response || status >= 400) {
       fail(routeLabel + ': navigation returned HTTP ' + (status === null ? 'no response' : status));
@@ -74,18 +77,22 @@ async function visitRoute(page, route, label) {
     } else if (bodyText.length < 10) {
       fail(routeLabel + ': route rendered an almost-empty page');
       await screenshot(page, 'blank-' + routeLabel);
+    } else if (!routeMatched) {
+      fail(routeLabel + ': expected route ' + route + ' but Angular ended at ' + finalPath);
+      await screenshot(page, 'route-redirect-' + routeLabel);
     }
 
     report.routes.push({
       route: route,
       label: routeLabel,
       status: status,
-      finalPath: new URL(page.url()).pathname,
+      finalPath: finalPath,
+      routeMatched: routeMatched,
       bodyTextLength: bodyText.length,
       passed: passed,
     });
 
-    log((passed ? 'PASS' : 'FAIL') + ' route ' + route + ' (HTTP ' + status + ')');
+    log((passed ? 'PASS' : 'FAIL') + ' route ' + route + ' (HTTP ' + status + ', final ' + finalPath + ')');
   } catch (error) {
     fail(routeLabel + ': ' + error.message);
     report.routes.push({ route: route, label: routeLabel, passed: false, error: error.message });
@@ -118,7 +125,7 @@ async function main() {
     const requestUrl = request.url();
     const errorText = request.failure() ? request.failure().errorText : 'request failed';
     if (
-      (requestUrl.startsWith(BASE_URL) || requestUrl.startsWith(API_ORIGIN)) &&
+      (requestUrl.startsWith(BASE_URL) || requestUrl.startsWith(API_ORIGIN) || requestUrl.startsWith(ML_ORIGIN)) &&
       !errorText.includes('ERR_ABORTED')
     ) {
       report.browserErrors.push({
@@ -133,7 +140,7 @@ async function main() {
     const responseUrl = response.url();
     if (
       response.status() >= 500 &&
-      (responseUrl.startsWith(BASE_URL) || responseUrl.startsWith(API_ORIGIN))
+      (responseUrl.startsWith(BASE_URL) || responseUrl.startsWith(API_ORIGIN) || responseUrl.startsWith(ML_ORIGIN))
     ) {
       report.browserErrors.push({
         type: 'http',
@@ -199,49 +206,126 @@ async function main() {
       await visitRoute(page, route, 'student' + route);
     }
 
-    // Role guard regression: a student must not enter the administrator console.
+    // Role guard regression: a student must not enter the recruiter or administrator consoles.
+    for (const restrictedRoute of ['/recruiter', '/admin']) {
+      await page.goto(BASE_URL + restrictedRoute, { waitUntil: 'domcontentloaded' });
+      await page.waitForTimeout(500);
+      if (new URL(page.url()).pathname === restrictedRoute) {
+        fail('Student session was allowed to remain on protected route ' + restrictedRoute);
+        await screenshot(page, 'student-role-guard-' + restrictedRoute);
+      } else {
+        log('PASS student session was redirected away from ' + restrictedRoute);
+      }
+    }
+
+    async function clearSessionAndOpenLogin() {
+      await page.goto(BASE_URL, { waitUntil: 'domcontentloaded' });
+      await page.evaluate(() => {
+        localStorage.removeItem('sb_auth_token');
+        localStorage.removeItem('sb_user');
+      });
+      await page.goto(BASE_URL + '/login', { waitUntil: 'domcontentloaded' });
+      await page.locator('input[formControlName="email"]').waitFor({ state: 'visible' });
+    }
+
+    async function loginAs(email, password, expectedPath, label) {
+      await clearSessionAndOpenLogin();
+      await page.locator('input[formControlName="email"]').fill(email);
+      await page.locator('input[formControlName="password"]').fill(password);
+      await page.locator('form button[type="submit"]').click();
+      await page.waitForURL((url) => url.pathname === expectedPath, { timeout: 20000 });
+      log('PASS ' + label + ' login reached ' + expectedPath);
+    }
+
+    // Recruiter portal and route authorization.
+    await loginAs('recruiter@skillbridge.com', 'Password123!', '/recruiter', 'Recruiter');
+    const recruiterRoutes = [
+      '/recruiter',
+      '/recruiter/dashboard',
+      '/recruiter/post-job',
+      '/recruiter/applications',
+      '/recruiter/candidates',
+    ];
+    for (const route of recruiterRoutes) {
+      await visitRoute(page, route, 'recruiter' + route);
+    }
     await page.goto(BASE_URL + '/admin', { waitUntil: 'domcontentloaded' });
     await page.waitForTimeout(500);
     if (new URL(page.url()).pathname === '/admin') {
-      fail('Student session was allowed to remain on the protected /admin route');
-      await screenshot(page, 'student-admin-route-guard');
+      fail('Recruiter session was allowed to remain on protected /admin route');
+      await screenshot(page, 'recruiter-admin-route-guard');
     } else {
-      log('PASS student session was redirected away from /admin');
+      log('PASS recruiter session was redirected away from /admin');
     }
 
-    // Responsive layout sweep on the landing page.
+    // Admin portal: only the seeded admin identity should access administrator routes.
+    await loginAs('admin@skillbridge.com', 'Password123!', '/admin', 'Admin');
+    const adminRoutes = [
+      '/admin',
+      '/admin/dashboard',
+      '/admin/users',
+      '/admin/jobs',
+      '/admin/companies',
+      '/admin/reports',
+      '/admin/applications',
+      '/admin/audit',
+    ];
+    for (const route of adminRoutes) {
+      await visitRoute(page, route, 'admin' + route);
+    }
+
+    // Responsive layout sweep: landing plus representative authenticated role pages.
+    const responsiveTargets = [
+      { route: '/', name: 'landing' },
+      { route: '/login', name: 'login' },
+      { route: '/register', name: 'register' },
+      { route: '/jobs', name: 'jobs' },
+      { route: '/companies', name: 'companies' },
+      { route: '/career-explorer', name: 'career-explorer' },
+    ];
+
+    // Clear the admin session so public and guest-only routes are evaluated as visitors.
     await page.goto(BASE_URL, { waitUntil: 'domcontentloaded' });
+    await page.evaluate(() => {
+      localStorage.removeItem('sb_auth_token');
+      localStorage.removeItem('sb_user');
+    });
+
     const viewports = [320, 360, 390, 430, 600, 768, 1024, 1440, 1920];
-    for (const width of viewports) {
-      await page.setViewportSize({ width: width, height: 900 });
-      await page.waitForTimeout(150);
-      const dimensions = await page.evaluate(() => ({
-        viewportWidth: window.innerWidth,
-        documentWidth: document.documentElement.scrollWidth,
-        bodyWidth: document.body.scrollWidth,
-        documentHeight: document.documentElement.scrollHeight,
-      }));
-      const contentWidth = Math.max(dimensions.documentWidth, dimensions.bodyWidth);
-      const horizontalOverflow = contentWidth > dimensions.viewportWidth + 2;
+    for (const target of responsiveTargets) {
+      for (const width of viewports) {
+        await page.setViewportSize({ width: width, height: 900 });
+        await page.goto(BASE_URL + target.route, { waitUntil: 'domcontentloaded' });
+        await page.waitForTimeout(150);
+        const dimensions = await page.evaluate(() => ({
+          viewportWidth: window.innerWidth,
+          documentWidth: document.documentElement.scrollWidth,
+          bodyWidth: document.body.scrollWidth,
+          documentHeight: document.documentElement.scrollHeight,
+        }));
+        const contentWidth = Math.max(dimensions.documentWidth, dimensions.bodyWidth);
+        const horizontalOverflow = contentWidth > dimensions.viewportWidth + 2;
 
-      report.responsive.push({
-        width: width,
-        viewportWidth: dimensions.viewportWidth,
-        documentWidth: dimensions.documentWidth,
-        bodyWidth: dimensions.bodyWidth,
-        documentHeight: dimensions.documentHeight,
-        horizontalOverflow: horizontalOverflow,
-      });
+        report.responsive.push({
+          route: target.route,
+          name: target.name,
+          width: width,
+          viewportWidth: dimensions.viewportWidth,
+          documentWidth: dimensions.documentWidth,
+          bodyWidth: dimensions.bodyWidth,
+          documentHeight: dimensions.documentHeight,
+          horizontalOverflow: horizontalOverflow,
+        });
 
-      if (horizontalOverflow) {
-        fail(
-          'Horizontal overflow at ' + width + 'px: content width ' + contentWidth +
-          'px exceeds viewport ' + dimensions.viewportWidth + 'px'
-        );
-        await screenshot(page, 'responsive-overflow-' + width + 'px');
-      } else {
-        log('PASS responsive width ' + width + 'px');
+        if (horizontalOverflow) {
+          fail(
+            target.route + ' horizontal overflow at ' + width + 'px: content width ' +
+            contentWidth + 'px exceeds viewport ' + dimensions.viewportWidth + 'px'
+          );
+          await screenshot(page, 'responsive-overflow-' + target.name + '-' + width + 'px');
+        }
       }
+      log('Responsive sweep complete: ' + target.route);
     }
 
     // Accessibility audit: critical issues fail CI; serious issues remain visible in the report.
