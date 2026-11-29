@@ -162,6 +162,14 @@ async function main() {
     const passwordInput = page.locator('input[formControlName="password"]');
     const submitButton = page.locator('form button[type="submit"]');
 
+    try {
+      // Angular route components are lazy-loaded; wait for the actual form before asserting it exists.
+      await emailInput.waitFor({ state: 'visible', timeout: 15000 });
+      await passwordInput.waitFor({ state: 'visible', timeout: 15000 });
+    } catch (error) {
+      fail('Login form did not become ready: ' + error.message);
+    }
+
     if (!(await emailInput.count()) || !(await passwordInput.count())) {
       fail('Login form is missing the email or password field');
     } else {
@@ -298,12 +306,40 @@ async function main() {
         await page.setViewportSize({ width: width, height: 900 });
         await page.goto(BASE_URL + target.route, { waitUntil: 'domcontentloaded' });
         await page.waitForTimeout(150);
-        const dimensions = await page.evaluate(() => ({
-          viewportWidth: window.innerWidth,
-          documentWidth: document.documentElement.scrollWidth,
-          bodyWidth: document.body.scrollWidth,
-          documentHeight: document.documentElement.scrollHeight,
-        }));
+        const dimensions = await page.evaluate(() => {
+          const viewportWidth = window.innerWidth;
+          const overflowElements = Array.from(document.querySelectorAll('body *'))
+            .map((element) => {
+              const rect = element.getBoundingClientRect();
+              const style = window.getComputedStyle(element);
+              return {
+                tag: element.tagName.toLowerCase(),
+                id: element.id || '',
+                className: typeof element.className === 'string' ? element.className : '',
+                left: Math.round(rect.left * 100) / 100,
+                right: Math.round(rect.right * 100) / 100,
+                width: Math.round(rect.width * 100) / 100,
+                position: style.position,
+                display: style.display,
+                overflowX: style.overflowX,
+              };
+            })
+            .filter((element) =>
+              element.display !== 'none' &&
+              element.width > 0 &&
+              (element.right > viewportWidth + 1 || element.left < -1)
+            )
+            .sort((a, b) => b.right - a.right)
+            .slice(0, 12);
+
+          return {
+            viewportWidth,
+            documentWidth: document.documentElement.scrollWidth,
+            bodyWidth: document.body.scrollWidth,
+            documentHeight: document.documentElement.scrollHeight,
+            overflowElements,
+          };
+        });
         const contentWidth = Math.max(dimensions.documentWidth, dimensions.bodyWidth);
         const horizontalOverflow = contentWidth > dimensions.viewportWidth + 2;
 
@@ -316,12 +352,14 @@ async function main() {
           bodyWidth: dimensions.bodyWidth,
           documentHeight: dimensions.documentHeight,
           horizontalOverflow: horizontalOverflow,
+          overflowElements: horizontalOverflow ? dimensions.overflowElements : [],
         });
 
         if (horizontalOverflow) {
           fail(
             target.route + ' horizontal overflow at ' + width + 'px: content width ' +
-            contentWidth + 'px exceeds viewport ' + dimensions.viewportWidth + 'px'
+            contentWidth + 'px exceeds viewport ' + dimensions.viewportWidth + 'px; elements: ' +
+            JSON.stringify(dimensions.overflowElements)
           );
           await screenshot(page, 'responsive-overflow-' + target.name + '-' + width + 'px');
         }
