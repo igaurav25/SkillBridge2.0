@@ -285,6 +285,13 @@ const logout = async (req, res) => {
 // @access  Private
 const updateUserDetails = async (req, res, next) => {
   try {
+    if (req.user.role === 'admin' && (req.body.name !== undefined || req.body.email !== undefined)) {
+      return res.status(403).json({
+        success: false,
+        message: 'Administrator identity details must be changed through Admin → Security Settings.',
+      });
+    }
+
     const fieldsToUpdate = {};
     if (req.body.name && req.body.name.trim()) {
       fieldsToUpdate.name = req.body.name.trim();
