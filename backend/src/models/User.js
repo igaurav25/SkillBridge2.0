@@ -46,7 +46,6 @@ const userSchema = new mongoose.Schema(
     isSuperAdmin: {
       type: Boolean,
       default: false,
-      index: true,
     },
     phone: {
       type: String,
@@ -134,6 +133,16 @@ userSchema.methods.toJSON = function () {
   delete obj.tokenVersion;
   return obj;
 };
+
+// MongoDB permits at most one document with isSuperAdmin=true.
+userSchema.index(
+  { isSuperAdmin: 1 },
+  {
+    unique: true,
+    partialFilterExpression: { isSuperAdmin: true },
+    name: 'unique_single_super_admin',
+  }
+);
 
 userSchema.index({ role: 1 });
 userSchema.index({ role: 1, createdAt: -1 });
