@@ -1315,95 +1315,101 @@
         </div>
       </div>
 
-      <!-- Administrator Credentials Form -->
+      <!-- Administrator Profile -->
       <div class="sb-card p-6">
-        <div class="flex items-center justify-between gap-3 mb-4 flex-wrap">
-          <div>
-            <h3 class="text-base font-bold flex items-center gap-2">
-              <span>👤</span> Administrator Profile & Contact Details
-            </h3>
-            <p class="text-xs text-secondary mt-0.5">
-              Manage your administrator name, login email ID, and direct phone contact.
-            </p>
-          </div>
+        <div class="mb-4">
+          <h3 class="text-base font-bold">Administrator Profile & Contact</h3>
+          <p class="text-xs text-secondary mt-1">Profile updates require your current password to confirm ownership.</p>
+        </div>
 
-          <button
-            type="button"
-            class="btn btn-primary btn-sm"
-            [disabled]="isUpdatingAdminName"
-            (click)="saveFullAdminProfile()"
-          >
-            {{ isUpdatingAdminName ? 'Saving Changes...' : '💾 Save Profile Information' }}
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <div>
+            <label for="admin-display-name" class="form-label">Admin display name</label>
+            <input id="admin-display-name" type="text" class="form-control text-sm"
+              [(ngModel)]="adminName" maxlength="60" autocomplete="name" />
+          </div>
+          <div>
+            <label for="admin-mobile-phone" class="form-label">Contact phone</label>
+            <input id="admin-mobile-phone" type="tel" class="form-control text-sm"
+              [(ngModel)]="adminPhone" maxlength="30" autocomplete="tel" />
+          </div>
+          <div class="md:col-span-2">
+            <label for="admin-profile-current-password" class="form-label">Current password (confirm profile changes)</label>
+            <input id="admin-profile-current-password" type="password" class="form-control text-sm"
+              [(ngModel)]="adminReauthPassword" name="adminReauthPassword" autocomplete="current-password"
+              placeholder="Enter your current password" />
+          </div>
+        </div>
+
+        <div class="flex justify-end mt-4">
+          <button type="button" class="btn btn-primary btn-sm"
+            [disabled]="isUpdatingAdminName || !adminReauthPassword || !adminName.trim()"
+            (click)="saveFullAdminProfile()">
+            {{ isUpdatingAdminName ? 'Saving...' : 'Save Profile Changes' }}
           </button>
         </div>
+      </div>
 
-        <div class="grid grid-cols-1 md:grid-cols-3 gap-4 pt-2">
-          <!-- Admin Name -->
+      <!-- Login Email Change with OTP -->
+      <div class="sb-card p-6">
+        <div class="flex items-center justify-between gap-3 flex-wrap mb-3">
           <div>
-            <label for="admin-display-name" class="form-label text-xs font-semibold">Admin Display Name</label>
-            <div class="flex gap-2">
-              <input
-                id="admin-display-name"
-                type="text"
-                class="form-control text-sm"
-                [(ngModel)]="adminName"
-                placeholder="Master Administrator"
-              />
-              <button
-                type="button"
-                class="btn btn-outline btn-xs"
-                [disabled]="isUpdatingAdminName || !adminName.trim()"
-                (click)="saveAdminName()"
-              >
-                Save
-              </button>
-            </div>
+            <h3 class="text-base font-bold">Administrator Login Email</h3>
+            <p class="text-xs text-secondary mt-1">Current verified login email: <strong>{{ adminEmail }}</strong></p>
           </div>
+          <span class="badge badge-warning text-xs">New email verification required</span>
+        </div>
 
-          <!-- Admin Gmail / Email -->
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
           <div>
-            <label for="admin-login-email" class="form-label text-xs font-semibold">Admin Login Email</label>
-            <div class="flex gap-2">
-              <input
-                id="admin-login-email"
-                type="email"
-                class="form-control text-sm"
-                [(ngModel)]="adminEmail"
-                placeholder="admin@skillbridge.com"
-              />
-              <button
-                type="button"
-                class="btn btn-outline btn-xs"
-                [disabled]="isUpdatingAdminEmail || !adminEmail.trim()"
-                (click)="saveAdminEmail()"
-              >
-                Save
-              </button>
-            </div>
+            <label for="admin-new-email" class="form-label">New email address</label>
+            <input id="admin-new-email" type="email" class="form-control text-sm"
+              [(ngModel)]="adminNewEmail" name="adminNewEmail" autocomplete="email"
+              placeholder="you@example.com" [disabled]="!!pendingAdminEmail" />
           </div>
-
-          <!-- Admin Mobile Phone -->
           <div>
-            <label for="admin-mobile-phone" class="form-label text-xs font-semibold">Contact Mobile Phone</label>
-            <div class="flex gap-2">
-              <input
-                id="admin-mobile-phone"
-                type="tel"
-                class="form-control text-sm"
-                [(ngModel)]="adminPhone"
-                placeholder="+1 555-0199"
-              />
-              <button
-                type="button"
-                class="btn btn-outline btn-xs"
-                [disabled]="isUpdatingAdminPhone"
-                (click)="saveAdminPhone()"
-              >
-                Save
-              </button>
-            </div>
+            <label for="admin-email-current-password" class="form-label">Current password</label>
+            <input id="admin-email-current-password" type="password" class="form-control text-sm"
+              [(ngModel)]="adminReauthPassword" name="adminEmailCurrentPassword"
+              autocomplete="current-password" placeholder="Re-enter current password"
+              [disabled]="!!pendingAdminEmail" />
           </div>
         </div>
+
+        <div class="flex flex-wrap items-center gap-3 mt-4">
+          <button type="button" class="btn btn-outline btn-sm"
+            [disabled]="isRequestingAdminEmail || !!pendingAdminEmail || !adminNewEmail.trim() || !adminReauthPassword"
+            (click)="requestAdminEmailChange()">
+            {{ isRequestingAdminEmail ? 'Sending code...' : 'Send verification code' }}
+          </button>
+          <span *ngIf="pendingAdminEmail" class="text-xs text-secondary">
+            Code sent to <strong>{{ pendingAdminEmail }}</strong>. It expires in 10 minutes.
+          </span>
+        </div>
+
+        <div *ngIf="pendingAdminEmail" class="mt-4 pt-4 border-t border-border">
+          <div class="max-w-sm">
+            <label for="admin-email-otp" class="form-label">6-digit email verification code</label>
+            <input id="admin-email-otp" type="text" inputmode="numeric" autocomplete="one-time-code"
+              maxlength="6" class="form-control text-sm tracking-widest"
+              [(ngModel)]="adminEmailOtp" name="adminEmailOtp" placeholder="000000" />
+          </div>
+          <div class="flex flex-wrap gap-2 mt-3">
+            <button type="button" class="btn btn-primary btn-sm"
+              [disabled]="isVerifyingAdminEmail || adminEmailOtp.trim().length !== 6"
+              (click)="verifyAdminEmailChange()">
+              {{ isVerifyingAdminEmail ? 'Verifying...' : 'Verify & update login email' }}
+            </button>
+            <button type="button" class="btn btn-outline btn-sm"
+              [disabled]="isRequestingAdminEmail || isVerifyingAdminEmail"
+              (click)="pendingAdminEmail = ''; adminEmailOtp = ''; adminNewEmail = ''">
+              Cancel request
+            </button>
+          </div>
+        </div>
+        <p class="text-xs text-muted mt-3">
+          Email updates are not applied until the one-time code is verified. Configure RESEND_API_KEY and EMAIL_FROM on the backend to enable delivery.
+        </p>
       </div>
 
       <!-- Password Rotation Form -->
@@ -1412,7 +1418,7 @@
           <h3 class="text-base font-bold">Rotate Administrator Password</h3>
           <span class="badge badge-warning text-xs">Security Critical</span>
         </div>
-        <p class="text-xs text-secondary mb-4">Ensure your administrator account uses a high-entropy password of at least 6 characters.</p>
+        <p class="text-xs text-secondary mb-4">Use at least 12 characters with uppercase, lowercase, number, and special character.</p>
 
         <form (ngSubmit)="saveAdminPassword()" class="max-w-md">
           <div class="form-group mb-3">
@@ -1429,13 +1435,14 @@
           </div>
 
           <div class="form-group mb-3">
-            <label for="admin-new-pass" class="form-label">New Password (Min. 6 characters)</label>
+            <label for="admin-new-pass" class="form-label">New Password (12+ characters)</label>
             <input
               id="admin-new-pass"
               type="password"
               class="form-control"
               [(ngModel)]="adminNewPassword"
               name="adminNewPassword"
+              minlength="12"
               placeholder="••••••••"
               required
             />
