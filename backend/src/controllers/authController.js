@@ -96,6 +96,13 @@ const login = async (req, res, next) => {
       });
     }
 
+    if (user.role === 'admin' && user.isSuperAdmin !== true) {
+      return res.status(403).json({
+        success: false,
+        message: 'This administrator account is not the registered SkillBridge project owner.',
+      });
+    }
+
     // Update streak tracking
     try {
       const now = new Date();
