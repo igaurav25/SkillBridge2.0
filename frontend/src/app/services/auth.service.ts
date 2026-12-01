@@ -169,6 +169,10 @@ export class AuthService {
     Preferences.set({ key: 'sb_user', value: JSON.stringify(user) }).catch(() => {});
   }
 
+  replaceSession(token: string, user: User) {
+    this.setSession(token, user);
+  }
+
   private setSession(token: string, user: User) {
     this.token.set(token);
     this.currentUser.set(user);
