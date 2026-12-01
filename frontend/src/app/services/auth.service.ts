@@ -205,8 +205,10 @@ export class AuthService {
   redirectByRole(role: string) {
     if (role === 'recruiter') {
       this.router.navigate(['/recruiter/dashboard']);
-    } else if (role === 'admin') {
+    } else if (role === 'admin' && this.isAdmin()) {
       this.router.navigate(['/admin/dashboard']);
+    } else if (role === 'admin') {
+      this.router.navigate(['/login']);
     } else {
       this.router.navigate(['/student/dashboard']);
     }
