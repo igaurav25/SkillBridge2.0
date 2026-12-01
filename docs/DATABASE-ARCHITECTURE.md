@@ -40,6 +40,7 @@ PostgreSQL could be a valid future replacement for some transactional data, but 
 - MongoDB/Mongoose remains the primary source of truth.
 - Single-owner Super Admin bootstrap, authorization, profile/password security, and production DB fail-fast behavior are implemented in the current feature branch.
 - Email OTP delivery has a Resend adapter but still requires `RESEND_API_KEY` and a verified `EMAIL_FROM` sender.
+- Login MFA and a managed Identity Provider are not implemented in this phase; the email OTP here is only for confirming an admin email change.
 - Redis, BullMQ, R2/S3, Atlas Search, Vector Search, and warehouse integrations are not provisioned by this branch.
 
 ### Phase 2 — Infrastructure-backed services
