@@ -42,6 +42,12 @@ const userSchema = new mongoose.Schema(
       enum: ['student', 'recruiter', 'admin'],
       default: 'student',
     },
+    // Only the single bootstrapped project owner may access the admin console.
+    isSuperAdmin: {
+      type: Boolean,
+      default: false,
+      index: true,
+    },
     phone: {
       type: String,
       default: '',
