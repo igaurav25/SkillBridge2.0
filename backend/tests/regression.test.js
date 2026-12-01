@@ -11,6 +11,8 @@ const { evaluateMockInterview, careerChat, generateCoverLetter, analyzeResume } 
 const app = require('../src/app');
 const { connectDB, disconnectDB } = require('../src/config/db');
 const { seedAll } = require('../src/utils/seedRunner');
+const User = require('../src/models/User');
+const { signToken } = require('../src/utils/jwt');
 
 // ------------------------------------------------------------------
 // 1. Unit Security & Helper Tests
@@ -142,6 +144,28 @@ test('API Regression Suite (Auth, IDOR, Mass Assignment, C++ Search, Admin Priva
   await connectDB();
   await seedAll();
 
+  // Admin access is never pre-seeded with public credentials. Create a test-only owner.
+  const testOwner = await User.create({
+    name: 'Test Super Admin',
+    email: 'admin@skillbridge.com',
+    password: 'Password123!',
+    role: 'admin',
+    isSuperAdmin: true,
+    isVerified: true,
+    status: 'active',
+  });
+
+  // A second admin-role record must not gain owner privileges.
+  const nonOwnerAdmin = await User.create({
+    name: 'Non-owner Admin',
+    email: 'not-owner@skillbridge.com',
+    password: 'Password123!',
+    role: 'admin',
+    isSuperAdmin: false,
+    isVerified: true,
+    status: 'active',
+  });
+
   const server = http.createServer(app);
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
   const { port } = server.address();
@@ -165,7 +189,20 @@ test('API Regression Suite (Auth, IDOR, Mass Assignment, C++ Search, Admin Priva
   const recruiterAuth = await login('recruiter@skillbridge.com', 'Password123!');
   const adminAuth = await login('admin@skillbridge.com', 'Password123!');
 
-  assert.ok(studentAuth.token && recruiterAuth.token && adminAuth.token, 'All demo accounts login in test mode');
+  assert.ok(studentAuth.token && recruiterAuth.token && adminAuth.token, 'Student, recruiter and test owner login in test mode');
+  assert.equal(adminAuth.user.isSuperAdmin, true, 'Owner login returns the Super Admin marker');
+
+  const nonOwnerLoginRes = await fetch(`${baseUrl}/auth/login`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ email: 'not-owner@skillbridge.com', password: 'Password123!' }),
+  });
+  assert.equal(nonOwnerLoginRes.status, 403, 'An admin-role account without the owner flag cannot log in as admin');
+
+  const nonOwnerAdminRes = await fetch(`${baseUrl}/admin/stats`, {
+    headers: { Authorization: `Bearer ${signToken(nonOwnerAdmin._id, 'admin', nonOwnerAdmin.tokenVersion || 0)}` },
+  });
+  assert.equal(nonOwnerAdminRes.status, 403, 'A non-owner admin token cannot use admin APIs');
 
   // 1. forgotPassword NEVER leaks resetToken in HTTP response
   const forgotRes = await fetch(`${baseUrl}/auth/forgotpassword`, {
@@ -529,6 +566,39 @@ test('API Regression Suite (Auth, IDOR, Mass Assignment, C++ Search, Admin Priva
   const adminLogsJson = await adminLogsRes.json();
   assert.equal(adminLogsRes.status, 200);
   assert.ok(Array.isArray(adminLogsJson.data), 'Audit logs list returned');
+
+  // E. Admin password rotation rejects weak passwords, rotates the current token and revokes old sessions.
+  const weakPasswordRes = await fetch(`${baseUrl}/admin/password`, {
+    method: 'PUT',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${adminAuth.token}`,
+    },
+    body: JSON.stringify({ currentPassword: 'Password123!', newPassword: 'weakpass' }),
+  });
+  assert.equal(weakPasswordRes.status, 400, 'Admin password policy rejects weak passwords');
+
+  const rotatePasswordRes = await fetch(`${baseUrl}/admin/password`, {
+    method: 'PUT',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${adminAuth.token}`,
+    },
+    body: JSON.stringify({ currentPassword: 'Password123!', newPassword: 'BetterPassword456!' }),
+  });
+  const rotatedAuth = await rotatePasswordRes.json();
+  assert.equal(rotatePasswordRes.status, 200);
+  assert.ok(rotatedAuth.token, 'Password rotation returns a replacement token');
+
+  const oldOwnerTokenRes = await fetch(`${baseUrl}/admin/stats`, {
+    headers: { Authorization: `Bearer ${adminAuth.token}` },
+  });
+  assert.equal(oldOwnerTokenRes.status, 401, 'Previously issued owner JWT is revoked after password rotation');
+
+  const newOwnerTokenRes = await fetch(`${baseUrl}/admin/stats`, {
+    headers: { Authorization: `Bearer ${rotatedAuth.token}` },
+  });
+  assert.equal(newOwnerTokenRes.status, 200, 'Fresh token remains authorized after password rotation');
 });
 
 
