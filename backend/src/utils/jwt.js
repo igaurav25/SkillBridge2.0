@@ -30,14 +30,14 @@ const validateSecurityConfig = () => {
   getJwtSecret();
 };
 
-const signToken = (id, role) => {
-  return jwt.sign({ id, role }, getJwtSecret(), {
+const signToken = (id, role, tokenVersion = 0) => {
+  return jwt.sign({ id, role, tokenVersion }, getJwtSecret(), {
     expiresIn: process.env.JWT_EXPIRE || '7d',
   });
 };
 
 const sendTokenResponse = (user, statusCode, res, message = 'Success') => {
-  const token = signToken(user._id, user.role);
+  const token = signToken(user._id, user.role, user.tokenVersion || 0);
 
   res.status(statusCode).json({
     success: true,
