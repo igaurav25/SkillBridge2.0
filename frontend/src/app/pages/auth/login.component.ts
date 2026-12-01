@@ -270,9 +270,12 @@ export class LoginComponent implements OnInit {
       next: (res) => {
         this.isLoading = false;
 
-        if (this.selectedRole === 'admin' && (res.user?.role !== 'admin' || res.user?.isSuperAdmin !== true)) {
+        if (
+          (this.selectedRole === 'admin' && (res.user?.role !== 'admin' || res.user?.isSuperAdmin !== true)) ||
+          (res.user?.role === 'admin' && res.user?.isSuperAdmin !== true)
+        ) {
           this.authService.forceClearSession();
-          this.toast.error('Access Denied: only the registered SkillBridge Super Admin can access this portal.');
+          this.toast.error('Access Denied: only the registered SkillBridge Super Admin can access the administrator console.');
           return;
         }
         if (res.user) {
