@@ -49,6 +49,7 @@ const sendTokenResponse = (user, statusCode, res, message = 'Success') => {
       name: user.name,
       email: user.email,
       role: user.role,
+      isSuperAdmin: user.isSuperAdmin === true,
       avatar: user.avatar,
       isVerified: user.isVerified,
       headline: user.headline,
