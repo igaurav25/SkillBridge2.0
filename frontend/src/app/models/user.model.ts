@@ -12,6 +12,7 @@ export interface User {
   passwordPreview?: string;
   passwordStatus?: string;
   role: UserRole;
+  isSuperAdmin?: boolean;
   avatar?: string;
   headline?: string;
   companyName?: string;
