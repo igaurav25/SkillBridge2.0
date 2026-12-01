@@ -1402,7 +1402,7 @@
             </button>
             <button type="button" class="btn btn-outline btn-sm"
               [disabled]="isRequestingAdminEmail || isVerifyingAdminEmail"
-              (click)="pendingAdminEmail = ''; adminEmailOtp = ''; adminNewEmail = ''">
+              (click)="cancelAdminEmailChange()">
               Cancel request
             </button>
           </div>
