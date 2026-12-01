@@ -142,6 +142,7 @@ test('API Regression Suite (Auth, IDOR, Mass Assignment, C++ Search, Admin Priva
   process.env.NODE_ENV = 'test';
 
   await connectDB();
+  await User.init();
   await seedAll();
 
   // Admin access is never pre-seeded with public credentials. Create a test-only owner.
@@ -154,6 +155,20 @@ test('API Regression Suite (Auth, IDOR, Mass Assignment, C++ Search, Admin Priva
     isVerified: true,
     status: 'active',
   });
+
+  await assert.rejects(
+    () => User.create({
+      name: 'Duplicate Super Admin',
+      email: 'duplicate-owner@skillbridge.com',
+      password: 'Password123!',
+      role: 'admin',
+      isSuperAdmin: true,
+      isVerified: true,
+      status: 'active',
+    }),
+    (error) => error && error.code === 11000,
+    'MongoDB unique partial index prevents a second Super Admin'
+  );
 
   // A second admin-role record must not gain owner privileges.
   const nonOwnerAdmin = await User.create({
