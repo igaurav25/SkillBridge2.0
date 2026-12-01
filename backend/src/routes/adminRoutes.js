@@ -1,4 +1,5 @@
 const express = require('express');
+const rateLimit = require('express-rate-limit');
 const router = express.Router();
 const {
   getAdminStats,
@@ -17,6 +18,8 @@ const {
   getAuditLogs,
   getAdminProfile,
   updateAdminProfile,
+  requestAdminEmailChange,
+  verifyAdminEmailChange,
   updateAdminPassword,
   getMLSystemMonitoring,
 } = require('../controllers/adminController');
@@ -28,6 +31,15 @@ router.use(protect, authorize('admin'));
 
 router.get('/profile', getAdminProfile);
 router.put('/profile', updateAdminProfile);
+const adminEmailChangeLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 5,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { success: false, message: 'Too many email verification attempts. Try again in 15 minutes.' },
+});
+router.post('/profile/email-change/request', adminEmailChangeLimiter, requestAdminEmailChange);
+router.post('/profile/email-change/verify', adminEmailChangeLimiter, verifyAdminEmailChange);
 router.put('/password', updateAdminPassword);
 
 router.get('/stats', getAdminStats);
