@@ -23,6 +23,21 @@ const bootstrapSuperAdmin = async () => {
 
   await mongoose.connect(uri, { serverSelectionTimeoutMS: 10000 });
 
+  const currentOwnerCount = await User.countDocuments({ isSuperAdmin: true });
+  if (currentOwnerCount > 1) {
+    throw new Error('More than one Super Admin record already exists. Resolve the duplicate owner records manually before bootstrapping.');
+  }
+
+  // Ensure the single-owner invariant also exists as a MongoDB unique partial index.
+  await User.collection.createIndex(
+    { isSuperAdmin: 1 },
+    {
+      unique: true,
+      partialFilterExpression: { isSuperAdmin: true },
+      name: 'unique_single_super_admin',
+    }
+  );
+
   const existingOwner = await User.findOne({ isSuperAdmin: true }).select('_id email');
   const targetByEmail = await User.findOne({ email }).select('+password');
 
