@@ -158,6 +158,13 @@ const getMe = async (req, res, next) => {
 // @access  Private
 const updatePassword = async (req, res, next) => {
   try {
+    if (req.user.role === 'admin') {
+      return res.status(403).json({
+        success: false,
+        message: 'Administrators must change passwords through Admin → Security Settings.',
+      });
+    }
+
     const { currentPassword, newPassword } = req.body;
 
     if (!currentPassword || !newPassword) {
@@ -255,6 +262,20 @@ const resetPassword = async (req, res, next) => {
       return res.status(400).json({
         success: false,
         message: 'Invalid or expired password reset token.',
+      });
+    }
+
+    if (
+      user.role === 'admin' &&
+      (newPassword.length < 12 ||
+        !/[a-z]/.test(newPassword) ||
+        !/[A-Z]/.test(newPassword) ||
+        !/[0-9]/.test(newPassword) ||
+        !/[^A-Za-z0-9]/.test(newPassword))
+    ) {
+      return res.status(400).json({
+        success: false,
+        message: 'Administrator passwords must use at least 12 characters with uppercase, lowercase, number, and special character.',
       });
     }
 
