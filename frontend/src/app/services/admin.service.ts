@@ -116,6 +116,10 @@ export class AdminService {
     return this.http.post<AuthResponse>(`${this.API_URL}/profile/email-change/verify`, { otp });
   }
 
+  cancelEmailChange(): Observable<ApiResponse<any>> {
+    return this.http.post<ApiResponse<any>>(`${this.API_URL}/profile/email-change/cancel`, {});
+  }
+
   updatePassword(data: { currentPassword: string; newPassword: string }): Observable<AuthResponse> {
     return this.http.put<AuthResponse>(`${this.API_URL}/password`, data);
   }
