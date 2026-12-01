@@ -184,9 +184,10 @@ const updatePassword = async (req, res, next) => {
     }
 
     user.password = newPassword;
+    user.tokenVersion = (user.tokenVersion || 0) + 1;
     await user.save();
 
-    sendTokenResponse(user, 200, res, 'Password updated successfully!');
+    sendTokenResponse(user, 200, res, 'Password updated successfully. Other sessions have been revoked.');
   } catch (err) {
     next(err);
   }
@@ -260,9 +261,10 @@ const resetPassword = async (req, res, next) => {
     user.password = newPassword;
     user.resetPasswordToken = undefined;
     user.resetPasswordExpire = undefined;
+    user.tokenVersion = (user.tokenVersion || 0) + 1;
     await user.save();
 
-    sendTokenResponse(user, 200, res, 'Password reset successful! You are now logged in.');
+    sendTokenResponse(user, 200, res, 'Password reset successful. Other sessions have been revoked.');
   } catch (err) {
     next(err);
   }
