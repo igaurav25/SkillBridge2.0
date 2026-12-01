@@ -18,4 +18,14 @@ const authorize = (...roles) => {
   };
 };
 
-module.exports = { authorize };
+const authorizeSuperAdmin = (req, res, next) => {
+  if (!req.user || req.user.role !== 'admin' || req.user.isSuperAdmin !== true) {
+    return res.status(403).json({
+      success: false,
+      message: 'Only the registered SkillBridge Super Admin can access this resource.',
+    });
+  }
+  next();
+};
+
+module.exports = { authorize, authorizeSuperAdmin };
