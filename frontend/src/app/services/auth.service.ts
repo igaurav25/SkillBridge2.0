@@ -208,7 +208,7 @@ export class AuthService {
     } else if (role === 'admin' && this.isAdmin()) {
       this.router.navigate(['/admin/dashboard']);
     } else if (role === 'admin') {
-      this.router.navigate(['/login']);
+      this.router.navigate(['/']);
     } else {
       this.router.navigate(['/student/dashboard']);
     }
