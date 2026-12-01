@@ -26,6 +26,16 @@ const userSchema = new mongoose.Schema(
       minlength: [6, 'Password must be at least 6 characters'],
       select: false,
     },
+    // Incremented after credential changes to revoke every previously issued JWT.
+    tokenVersion: {
+      type: Number,
+      default: 0,
+      min: 0,
+    },
+    // Pending administrator email challenge values are never returned by normal queries.
+    pendingAdminEmail: { type: String, select: false },
+    adminEmailChangeOtpHash: { type: String, select: false },
+    adminEmailChangeExpiresAt: { type: Date, select: false },
     role: {
       type: String,
       enum: ['student', 'recruiter', 'admin'],
@@ -110,6 +120,10 @@ userSchema.methods.toJSON = function () {
   delete obj.resetPasswordToken;
   delete obj.resetPasswordExpire;
   delete obj.verificationToken;
+  delete obj.pendingAdminEmail;
+  delete obj.adminEmailChangeOtpHash;
+  delete obj.adminEmailChangeExpiresAt;
+  delete obj.tokenVersion;
   return obj;
 };
 
