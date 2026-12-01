@@ -204,6 +204,36 @@ test('API Regression Suite (Auth, IDOR, Mass Assignment, C++ Search, Admin Priva
   });
   assert.equal(nonOwnerAdminRes.status, 403, 'A non-owner admin token cannot use admin APIs');
 
+  const genericAdminDetailsRes = await fetch(`${baseUrl}/auth/updatedetails`, {
+    method: 'PUT',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${adminAuth.token}`,
+    },
+    body: JSON.stringify({ email: 'owner-bypass@example.com' }),
+  });
+  assert.equal(genericAdminDetailsRes.status, 403, 'Admin email changes cannot bypass OTP verification');
+
+  const genericAdminPasswordRes = await fetch(`${baseUrl}/auth/updatepassword`, {
+    method: 'PUT',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${adminAuth.token}`,
+    },
+    body: JSON.stringify({ currentPassword: 'Password123!', newPassword: 'Weak123!' }),
+  });
+  assert.equal(genericAdminPasswordRes.status, 403, 'Admin password changes must use the dedicated security endpoint');
+
+  const missingReauthRes = await fetch(`${baseUrl}/admin/profile`, {
+    method: 'PUT',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${adminAuth.token}`,
+    },
+    body: JSON.stringify({ name: 'Should Not Save' }),
+  });
+  assert.equal(missingReauthRes.status, 400, 'Admin profile changes require current-password re-authentication');
+
   // 1. forgotPassword NEVER leaks resetToken in HTTP response
   const forgotRes = await fetch(`${baseUrl}/auth/forgotpassword`, {
     method: 'POST',
