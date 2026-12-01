@@ -5,6 +5,7 @@ import { Observable } from 'rxjs';
 import { ApiResponse } from '../models/api-response.model';
 import { User } from '../models/user.model';
 import { ReportItem } from '../models/skill.model';
+import { AuthResponse } from '../models/user.model';
 
 @Injectable({
   providedIn: 'root',
@@ -103,12 +104,20 @@ export class AdminService {
     return this.http.get<ApiResponse<any>>(`${this.API_URL}/profile`);
   }
 
-  updateProfile(data: { name?: string; email?: string; phone?: string }): Observable<ApiResponse<any>> {
+  updateProfile(data: { name?: string; phone?: string; currentPassword: string }): Observable<ApiResponse<any>> {
     return this.http.put<ApiResponse<any>>(`${this.API_URL}/profile`, data);
   }
 
-  updatePassword(data: { currentPassword: string; newPassword: string }): Observable<ApiResponse<any>> {
-    return this.http.put<ApiResponse<any>>(`${this.API_URL}/password`, data);
+  requestEmailChange(data: { newEmail: string; currentPassword: string }): Observable<ApiResponse<any>> {
+    return this.http.post<ApiResponse<any>>(`${this.API_URL}/profile/email-change/request`, data);
+  }
+
+  verifyEmailChange(otp: string): Observable<AuthResponse> {
+    return this.http.post<AuthResponse>(`${this.API_URL}/profile/email-change/verify`, { otp });
+  }
+
+  updatePassword(data: { currentPassword: string; newPassword: string }): Observable<AuthResponse> {
+    return this.http.put<AuthResponse>(`${this.API_URL}/password`, data);
   }
 
   getMLMonitoring(): Observable<ApiResponse<any>> {
