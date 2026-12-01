@@ -657,6 +657,18 @@ export class AdminDashboardComponent implements OnInit {
     });
   }
 
+  cancelAdminEmailChange() {
+    this.adminService.cancelEmailChange().subscribe({
+      next: (res) => {
+        this.pendingAdminEmail = '';
+        this.adminEmailOtp = '';
+        this.adminNewEmail = '';
+        this.toast.info(res.message || 'Pending email change request cancelled.');
+      },
+      error: (err) => this.toast.error(err.error?.message || 'Could not cancel the pending email change.')
+    });
+  }
+
   saveAdminPassword() {
     if (!this.adminCurrentPassword || !this.adminNewPassword) {
       this.toast.warning('Please enter your current and new password.');
