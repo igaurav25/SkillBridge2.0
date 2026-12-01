@@ -1,4 +1,8 @@
+const crypto = require('crypto');
 const User = require('../models/User');
+const { validateRealEmail } = require('../utils/emailValidator');
+const { getJwtSecret, sendTokenResponse } = require('../utils/jwt');
+const { sendEmail } = require('../services/emailService');
 const Company = require('../models/Company');
 const Job = require('../models/Job');
 const Application = require('../models/Application');
@@ -781,28 +785,202 @@ const getAdminProfile = async (req, res, next) => {
   }
 };
 
-// @desc    Update admin personal profile (name, email, phone)
-// @route   PUT /api/admin/profile
-// @access  Private (Admin)
+// @desc    Update administrator profile after password re-authentication.
+// Email changes intentionally use the separate OTP verification workflow below.
 const updateAdminProfile = async (req, res, next) => {
   try {
-    const { name, email, phone } = req.body;
-    const admin = await User.findById(req.user.id);
-    if (!admin) return res.status(404).json({ success: false, message: 'Admin not found' });
+    const { name, phone, currentPassword } = req.body;
 
-    if (name) admin.name = name.trim();
-    if (phone !== undefined) admin.phone = phone.trim();
-    if (email) {
-      const emailTrim = email.trim().toLowerCase();
-      if (emailTrim !== admin.email) {
-        const existing = await User.findOne({ email: emailTrim });
-        if (existing) {
-          return res.status(400).json({ success: false, message: 'This email is already in use by another account.' });
-        }
-        admin.email = emailTrim;
+    if (Object.prototype.hasOwnProperty.call(req.body, 'email')) {
+      return res.status(400).json({
+        success: false,
+        message: 'Use the email verification workflow to change the administrator login email.',
+      });
+    }
+
+    if (!currentPassword || (!name && phone === undefined)) {
+      return res.status(400).json({
+        success: false,
+        message: 'Current password and at least one profile field are required.',
+      });
+    }
+
+    const admin = await User.findById(req.user.id).select('+password');
+    if (!admin || admin.role !== 'admin') {
+      return res.status(404).json({ success: false, message: 'Admin not found' });
+    }
+
+    if (!(await admin.matchPassword(currentPassword))) {
+      return res.status(401).json({ success: false, message: 'Current password is incorrect.' });
+    }
+
+    const changedFields = [];
+    if (name !== undefined) {
+      const cleanName = String(name).trim();
+      if (!cleanName || cleanName.length > 60) {
+        return res.status(400).json({ success: false, message: 'Name must contain 1 to 60 characters.' });
+      }
+      if (cleanName !== admin.name) {
+        admin.name = cleanName;
+        changedFields.push('name');
       }
     }
 
+    if (phone !== undefined) {
+      const cleanPhone = String(phone).trim();
+      if (cleanPhone.length > 30) {
+        return res.status(400).json({ success: false, message: 'Phone number cannot exceed 30 characters.' });
+      }
+      if (cleanPhone !== admin.phone) {
+        admin.phone = cleanPhone;
+        changedFields.push('phone');
+      }
+    }
+
+    if (changedFields.length === 0) {
+      return res.status(200).json({
+        success: true,
+        message: 'No profile changes were needed.',
+        data: { _id: admin._id, name: admin.name, email: admin.email, phone: admin.phone, role: admin.role, avatar: admin.avatar },
+      });
+    }
+
+    await admin.save();
+    await recordAuditLog({
+      adminId: admin._id,
+      adminName: admin.name,
+      adminEmail: admin.email,
+      action: 'ADMIN_PROFILE_UPDATE',
+      targetType: 'User',
+      targetId: admin._id,
+      targetName: admin.name,
+      details: `Administrator updated profile fields: ${changedFields.join(', ')}.`,
+      metadata: { changedFields },
+    });
+
+    res.status(200).json({
+      success: true,
+      message: 'Admin profile updated successfully.',
+      data: { _id: admin._id, name: admin.name, email: admin.email, phone: admin.phone, role: admin.role, avatar: admin.avatar },
+    });
+  } catch (err) {
+    next(err);
+  }
+};
+
+// @desc    Send a one-time code to the new administrator email address.
+const requestAdminEmailChange = async (req, res, next) => {
+  try {
+    const newEmail = String(req.body.newEmail || '').trim().toLowerCase();
+    const currentPassword = String(req.body.currentPassword || '');
+    if (!newEmail || !currentPassword) {
+      return res.status(400).json({ success: false, message: 'New email and current password are required.' });
+    }
+
+    const validation = validateRealEmail(newEmail);
+    if (!validation.isValid) {
+      return res.status(400).json({ success: false, message: validation.reason });
+    }
+
+    const admin = await User.findById(req.user.id).select('+password +pendingAdminEmail +adminEmailChangeOtpHash +adminEmailChangeExpiresAt');
+    if (!admin || admin.role !== 'admin') {
+      return res.status(404).json({ success: false, message: 'Admin not found.' });
+    }
+    if (!(await admin.matchPassword(currentPassword))) {
+      return res.status(401).json({ success: false, message: 'Current password is incorrect.' });
+    }
+    if (newEmail === admin.email) {
+      return res.status(400).json({ success: false, message: 'This is already your current email address.' });
+    }
+
+    const existing = await User.findOne({ email: newEmail, _id: { $ne: admin._id } }).select('_id');
+    if (existing) {
+      return res.status(409).json({ success: false, message: 'This email address is already in use.' });
+    }
+
+    const otp = crypto.randomInt(100000, 1000000).toString();
+    admin.pendingAdminEmail = newEmail;
+    admin.adminEmailChangeOtpHash = crypto
+      .createHmac('sha256', getJwtSecret())
+      .update(`${admin._id}:${otp}`)
+      .digest('hex');
+    admin.adminEmailChangeExpiresAt = new Date(Date.now() + 10 * 60 * 1000);
+    await admin.save({ validateBeforeSave: false });
+
+    try {
+      await sendEmail({
+        to: newEmail,
+        subject: 'Verify your new SkillBridge administrator email',
+        text: `Your SkillBridge administrator email verification code is ${otp}. It expires in 10 minutes. If you did not request this change, ignore this email and secure your account.`,
+        html: `<p>Your SkillBridge administrator email verification code is:</p><p style="font-size:28px;font-weight:700;letter-spacing:6px">${otp}</p><p>This code expires in 10 minutes. If you did not request this change, ignore this email and secure your account.</p>`,
+      });
+    } catch (mailError) {
+      admin.pendingAdminEmail = undefined;
+      admin.adminEmailChangeOtpHash = undefined;
+      admin.adminEmailChangeExpiresAt = undefined;
+      await admin.save({ validateBeforeSave: false });
+      return res.status(503).json({
+        success: false,
+        message: mailError.code === 'EMAIL_PROVIDER_NOT_CONFIGURED'
+          ? 'Email verification is not configured yet. Set RESEND_API_KEY and EMAIL_FROM on the backend.'
+          : 'Could not send the verification email. Please try again later.',
+      });
+    }
+
+    res.status(200).json({
+      success: true,
+      message: `A verification code was sent to ${newEmail}. It expires in 10 minutes.`,
+      data: { pendingEmail: newEmail, expiresInSeconds: 600 },
+    });
+  } catch (err) {
+    next(err);
+  }
+};
+
+// @desc    Verify the one-time code and finalize the administrator email change.
+const verifyAdminEmailChange = async (req, res, next) => {
+  try {
+    const otp = String(req.body.otp || '').trim();
+    if (!/^\d{6}$/.test(otp)) {
+      return res.status(400).json({ success: false, message: 'Enter the 6-digit verification code.' });
+    }
+
+    const admin = await User.findById(req.user.id).select('+pendingAdminEmail +adminEmailChangeOtpHash +adminEmailChangeExpiresAt');
+    if (!admin || admin.role !== 'admin') {
+      return res.status(404).json({ success: false, message: 'Admin not found.' });
+    }
+    if (
+      !admin.pendingAdminEmail ||
+      !admin.adminEmailChangeOtpHash ||
+      !admin.adminEmailChangeExpiresAt ||
+      admin.adminEmailChangeExpiresAt.getTime() <= Date.now()
+    ) {
+      return res.status(400).json({ success: false, message: 'Email verification code is missing or expired. Request a new code.' });
+    }
+
+    const candidateHash = crypto
+      .createHmac('sha256', getJwtSecret())
+      .update(`${admin._id}:${otp}`)
+      .digest('hex');
+    const storedHash = admin.adminEmailChangeOtpHash;
+    const hashesMatch = candidateHash.length === storedHash.length &&
+      crypto.timingSafeEqual(Buffer.from(candidateHash, 'hex'), Buffer.from(storedHash, 'hex'));
+    if (!hashesMatch) {
+      return res.status(400).json({ success: false, message: 'Incorrect verification code.' });
+    }
+
+    const existing = await User.findOne({ email: admin.pendingAdminEmail, _id: { $ne: admin._id } }).select('_id');
+    if (existing) {
+      return res.status(409).json({ success: false, message: 'This email address is now in use. Request a different email.' });
+    }
+
+    const previousEmail = admin.email;
+    admin.email = admin.pendingAdminEmail;
+    admin.isVerified = true;
+    admin.pendingAdminEmail = undefined;
+    admin.adminEmailChangeOtpHash = undefined;
+    admin.adminEmailChangeExpiresAt = undefined;
+    admin.tokenVersion = (admin.tokenVersion || 0) + 1;
     await admin.save();
 
     await recordAuditLog({
@@ -813,49 +991,45 @@ const updateAdminProfile = async (req, res, next) => {
       targetType: 'User',
       targetId: admin._id,
       targetName: admin.name,
-      details: `Administrator updated account profile credentials (${admin.email})`,
+      details: 'Administrator login email changed after verifying access to the new email address.',
+      metadata: { changedFields: ['email'], previousEmail, newEmail: admin.email },
     });
 
-    res.status(200).json({
-      success: true,
-      message: 'Admin profile updated successfully!',
-      data: {
-        _id: admin._id,
-        name: admin.name,
-        email: admin.email,
-        phone: admin.phone,
-        role: admin.role,
-        avatar: admin.avatar,
-      },
-    });
+    sendTokenResponse(admin, 200, res, 'Administrator email verified and updated. Other sessions have been revoked.');
   } catch (err) {
     next(err);
   }
 };
 
-// @desc    Update admin password
-// @route   PUT /api/admin/password
-// @access  Private (Admin)
+// @desc    Update admin password using a strong password and revoke existing sessions.
 const updateAdminPassword = async (req, res, next) => {
   try {
     const { currentPassword, newPassword } = req.body;
     if (!currentPassword || !newPassword) {
-      return res.status(400).json({ success: false, message: 'Please provide both current and new password' });
+      return res.status(400).json({ success: false, message: 'Please provide both current and new password.' });
     }
 
-    if (newPassword.length < 6) {
-      return res.status(400).json({ success: false, message: 'New password must be at least 6 characters' });
+    const strongPassword = typeof newPassword === 'string' &&
+      newPassword.length >= 12 &&
+      /[a-z]/.test(newPassword) &&
+      /[A-Z]/.test(newPassword) &&
+      /\d/.test(newPassword) &&
+      /[^A-Za-z0-9]/.test(newPassword);
+    if (!strongPassword) {
+      return res.status(400).json({
+        success: false,
+        message: 'Use at least 12 characters with uppercase, lowercase, number, and special character.',
+      });
     }
 
     const admin = await User.findById(req.user.id).select('+password');
-    if (!admin) return res.status(404).json({ success: false, message: 'Admin not found' });
-
-    const isMatch = await admin.matchPassword(currentPassword);
-    if (!isMatch) {
-      return res.status(400).json({ success: false, message: 'Current password is incorrect' });
+    if (!admin || admin.role !== 'admin') return res.status(404).json({ success: false, message: 'Admin not found.' });
+    if (!(await admin.matchPassword(currentPassword))) {
+      return res.status(401).json({ success: false, message: 'Current password is incorrect.' });
     }
 
     admin.password = newPassword;
+    admin.tokenVersion = (admin.tokenVersion || 0) + 1;
     await admin.save();
 
     await recordAuditLog({
@@ -866,13 +1040,10 @@ const updateAdminPassword = async (req, res, next) => {
       targetType: 'User',
       targetId: admin._id,
       targetName: admin.name,
-      details: 'Administrator successfully rotated access password',
+      details: 'Administrator changed password; all previously issued sessions were revoked.',
     });
 
-    res.status(200).json({
-      success: true,
-      message: 'Admin password changed successfully!',
-    });
+    sendTokenResponse(admin, 200, res, 'Admin password changed. Other sessions have been revoked.');
   } catch (err) {
     next(err);
   }
@@ -1022,6 +1193,8 @@ module.exports = {
   getAuditLogs,
   getAdminProfile,
   updateAdminProfile,
+  requestAdminEmailChange,
+  verifyAdminEmailChange,
   updateAdminPassword,
   getMLSystemMonitoring,
 };
