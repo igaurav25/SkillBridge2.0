@@ -57,7 +57,7 @@ SkillBridge 2.0 introduces a dedicated **Machine Learning Microservice** built o
    - [Step 11: Design System, Theming & Angular Signals](#step-11-design-system-theming--angular-signals)
 5. [🗂️ Project Directory Structure](#-project-directory-structure)
 6. [📡 Complete REST API Directory](#-complete-rest-api-directory)
-7. [🔑 Pre-Seeded Demo Accounts](#-pre-seeded-demo-accounts)
+7. [🔑 Demo Accounts & Super Admin Setup](#-demo-accounts--super-admin-setup)
 8. [⚡ Quick Start & Local Setup](#-quick-start--local-setup)
 9. [🧪 End-to-End Testing & Verification](#-end-to-end-testing--verification)
 10. [🚢 Production Deployment](#-production-deployment)
