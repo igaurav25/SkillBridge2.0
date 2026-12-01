@@ -51,16 +51,6 @@ const getSeedData = async () => {
       isVerified: true,
       status: 'active',
     },
-    {
-      name: 'Admin Supervisor',
-      email: 'admin@skillbridge.com',
-      password: commonPassword,
-      role: 'admin',
-      avatar: 'https://images.unsplash.com/photo-1500648767791-00dcc994a43e?w=150',
-      headline: 'SkillBridge System Administrator',
-      isVerified: true,
-      status: 'active',
-    },
   ];
 
   const companies = [
