@@ -36,6 +36,7 @@ const userSchema = new mongoose.Schema(
     pendingAdminEmail: { type: String, select: false },
     adminEmailChangeOtpHash: { type: String, select: false },
     adminEmailChangeExpiresAt: { type: Date, select: false },
+    adminEmailChangeAttempts: { type: Number, default: 0, select: false },
     role: {
       type: String,
       enum: ['student', 'recruiter', 'admin'],
@@ -123,6 +124,7 @@ userSchema.methods.toJSON = function () {
   delete obj.pendingAdminEmail;
   delete obj.adminEmailChangeOtpHash;
   delete obj.adminEmailChangeExpiresAt;
+  delete obj.adminEmailChangeAttempts;
   delete obj.tokenVersion;
   return obj;
 };
