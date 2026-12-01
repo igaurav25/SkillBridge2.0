@@ -1,4 +1,5 @@
 const express = require('express');
+const rateLimit = require('express-rate-limit');
 const router = express.Router();
 const {
   getAdminStats,
@@ -17,17 +18,30 @@ const {
   getAuditLogs,
   getAdminProfile,
   updateAdminProfile,
+  requestAdminEmailChange,
+  verifyAdminEmailChange,
+  cancelAdminEmailChange,
   updateAdminPassword,
   getMLSystemMonitoring,
 } = require('../controllers/adminController');
 const { protect } = require('../middleware/authMiddleware');
-const { authorize } = require('../middleware/roleMiddleware');
+const { authorize, authorizeSuperAdmin } = require('../middleware/roleMiddleware');
 
-// All admin routes require admin role
-router.use(protect, authorize('admin'));
+// The product has one owner account; ordinary admin-role records are not sufficient.
+router.use(protect, authorize('admin'), authorizeSuperAdmin);
 
 router.get('/profile', getAdminProfile);
 router.put('/profile', updateAdminProfile);
+const adminEmailChangeLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 5,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { success: false, message: 'Too many email verification attempts. Try again in 15 minutes.' },
+});
+router.post('/profile/email-change/request', adminEmailChangeLimiter, requestAdminEmailChange);
+router.post('/profile/email-change/verify', adminEmailChangeLimiter, verifyAdminEmailChange);
+router.post('/profile/email-change/cancel', adminEmailChangeLimiter, cancelAdminEmailChange);
 router.put('/password', updateAdminPassword);
 
 router.get('/stats', getAdminStats);

@@ -15,6 +15,9 @@ const { getSeedData } = require('./seedData');
 
 const seedAll = async () => {
   try {
+    if (process.env.NODE_ENV === 'production') {
+      throw new Error('The destructive demo seed command is disabled in production.');
+    }
     console.log('--- Starting SkillBridge Seed Process ---');
     if (mongoose.connection.readyState !== 1) {
       await connectDB();

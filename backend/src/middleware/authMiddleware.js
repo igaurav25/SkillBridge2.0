@@ -30,6 +30,20 @@ const protect = async (req, res, next) => {
       });
     }
 
+    if ((decoded.tokenVersion || 0) !== (user.tokenVersion || 0)) {
+      return res.status(401).json({
+        success: false,
+        message: 'Your session has been revoked. Please sign in again.',
+      });
+    }
+
+    if (user.role === 'admin' && user.isSuperAdmin !== true) {
+      return res.status(403).json({
+        success: false,
+        message: 'This administrator account is not the registered SkillBridge project owner.',
+      });
+    }
+
     if (user.status === 'suspended') {
       return res.status(403).json({
         success: false,
@@ -64,7 +78,12 @@ const optionalProtect = async (req, res, next) => {
   try {
     const decoded = jwt.verify(token, getJwtSecret());
     const user = await User.findById(decoded.id);
-    if (user && user.status !== 'suspended') {
+    if (
+      user &&
+      user.status !== 'suspended' &&
+      (decoded.tokenVersion || 0) === (user.tokenVersion || 0) &&
+      (user.role !== 'admin' || user.isSuperAdmin === true)
+    ) {
       req.user = user;
     }
   } catch (err) {

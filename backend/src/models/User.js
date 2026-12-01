@@ -26,10 +26,26 @@ const userSchema = new mongoose.Schema(
       minlength: [6, 'Password must be at least 6 characters'],
       select: false,
     },
+    // Incremented after credential changes to revoke every previously issued JWT.
+    tokenVersion: {
+      type: Number,
+      default: 0,
+      min: 0,
+    },
+    // Pending administrator email challenge values are never returned by normal queries.
+    pendingAdminEmail: { type: String, select: false },
+    adminEmailChangeOtpHash: { type: String, select: false },
+    adminEmailChangeExpiresAt: { type: Date, select: false },
+    adminEmailChangeAttempts: { type: Number, default: 0, select: false },
     role: {
       type: String,
       enum: ['student', 'recruiter', 'admin'],
       default: 'student',
+    },
+    // Only the single bootstrapped project owner may access the admin console.
+    isSuperAdmin: {
+      type: Boolean,
+      default: false,
     },
     phone: {
       type: String,
@@ -110,8 +126,23 @@ userSchema.methods.toJSON = function () {
   delete obj.resetPasswordToken;
   delete obj.resetPasswordExpire;
   delete obj.verificationToken;
+  delete obj.pendingAdminEmail;
+  delete obj.adminEmailChangeOtpHash;
+  delete obj.adminEmailChangeExpiresAt;
+  delete obj.adminEmailChangeAttempts;
+  delete obj.tokenVersion;
   return obj;
 };
+
+// MongoDB permits at most one document with isSuperAdmin=true.
+userSchema.index(
+  { isSuperAdmin: 1 },
+  {
+    unique: true,
+    partialFilterExpression: { isSuperAdmin: true },
+    name: 'unique_single_super_admin',
+  }
+);
 
 userSchema.index({ role: 1 });
 userSchema.index({ role: 1, createdAt: -1 });

@@ -163,6 +163,13 @@ export class AdminDashboardComponent implements OnInit {
   adminPhone = '';
   isUpdatingAdminPhone = false;
 
+  adminReauthPassword = '';
+  adminNewEmail = '';
+  adminEmailOtp = '';
+  pendingAdminEmail = '';
+  isRequestingAdminEmail = false;
+  isVerifyingAdminEmail = false;
+
   adminCurrentPassword = '';
   adminNewPassword = '';
   adminConfirmPassword = '';
@@ -553,85 +560,26 @@ export class AdminDashboardComponent implements OnInit {
     });
   }
 
-  // Admin Profile & Password Updates
-  saveAdminName() {
+  // Admin Profile & Security Updates
+  saveFullAdminProfile() {
     if (!this.adminName.trim()) {
       this.toast.warning('Please enter a valid administrator name.');
       return;
     }
-    this.isUpdatingAdminName = true;
-    this.adminService.updateProfile({ name: this.adminName.trim() }).subscribe({
-      next: (res) => {
-        this.isUpdatingAdminName = false;
-        if (res.data) {
-          const current = this.authService.currentUser();
-          if (current) this.authService.setCurrentUser({ ...current, name: res.data.name });
-        }
-        this.toast.success('Admin name updated successfully!');
-        this.fetchAuditLogs();
-      },
-      error: (err) => {
-        this.isUpdatingAdminName = false;
-        this.toast.error(err.error?.message || 'Failed to update admin name.');
-      }
-    });
-  }
-
-  saveAdminEmail() {
-    if (!this.adminEmail.trim()) {
-      this.toast.warning('Please enter a valid email address.');
+    if (!this.adminReauthPassword) {
+      this.toast.warning('Enter your current password to confirm these profile changes.');
       return;
     }
-    this.isUpdatingAdminEmail = true;
-    this.adminService.updateProfile({ email: this.adminEmail.trim().toLowerCase() }).subscribe({
-      next: (res) => {
-        this.isUpdatingAdminEmail = false;
-        if (res.data) {
-          const current = this.authService.currentUser();
-          if (current) this.authService.setCurrentUser({ ...current, email: res.data.email });
-        }
-        this.toast.success('Admin email updated successfully!');
-        this.fetchAuditLogs();
-      },
-      error: (err) => {
-        this.isUpdatingAdminEmail = false;
-        this.toast.error(err.error?.message || 'Failed to update email.');
-      }
-    });
-  }
 
-  saveAdminPhone() {
-    this.isUpdatingAdminPhone = true;
-    this.adminService.updateProfile({ phone: this.adminPhone.trim() }).subscribe({
-      next: (res) => {
-        this.isUpdatingAdminPhone = false;
-        if (res.data) {
-          const current = this.authService.currentUser();
-          if (current) this.authService.setCurrentUser({ ...current, phone: res.data.phone });
-        }
-        this.toast.success('Admin mobile phone updated successfully!');
-        this.fetchAuditLogs();
-      },
-      error: (err) => {
-        this.isUpdatingAdminPhone = false;
-        this.toast.error(err.error?.message || 'Failed to update phone number.');
-      }
-    });
-  }
-
-  saveFullAdminProfile() {
-    if (!this.adminName.trim() || !this.adminEmail.trim()) {
-      this.toast.warning('Please enter valid administrator name and email.');
-      return;
-    }
     this.isUpdatingAdminName = true;
     this.adminService.updateProfile({
       name: this.adminName.trim(),
-      email: this.adminEmail.trim().toLowerCase(),
       phone: this.adminPhone.trim(),
+      currentPassword: this.adminReauthPassword,
     }).subscribe({
       next: (res) => {
         this.isUpdatingAdminName = false;
+        this.adminReauthPassword = '';
         if (res.data) {
           const current = this.authService.currentUser();
           if (current) {
@@ -642,14 +590,82 @@ export class AdminDashboardComponent implements OnInit {
               phone: res.data.phone,
             });
           }
+          this.adminName = res.data.name || this.adminName;
+          this.adminPhone = res.data.phone || '';
         }
-        this.toast.success('Admin profile saved successfully!');
+        this.toast.success(res.message || 'Admin profile updated successfully.');
         this.fetchAuditLogs();
       },
       error: (err) => {
         this.isUpdatingAdminName = false;
-        this.toast.error(err.error?.message || 'Failed to update profile.');
+        this.toast.error(err.error?.message || 'Failed to update admin profile.');
       }
+    });
+  }
+
+  requestAdminEmailChange() {
+    if (!this.adminNewEmail.trim() || !this.adminReauthPassword) {
+      this.toast.warning('Enter the new email address and your current password.');
+      return;
+    }
+
+    this.isRequestingAdminEmail = true;
+    this.adminService.requestEmailChange({
+      newEmail: this.adminNewEmail.trim().toLowerCase(),
+      currentPassword: this.adminReauthPassword,
+    }).subscribe({
+      next: (res) => {
+        this.isRequestingAdminEmail = false;
+        this.adminReauthPassword = '';
+        this.pendingAdminEmail = res.data?.pendingEmail || this.adminNewEmail.trim().toLowerCase();
+        this.adminEmailOtp = '';
+        this.toast.success(res.message || 'Verification code sent to the new email address.');
+      },
+      error: (err) => {
+        this.isRequestingAdminEmail = false;
+        this.toast.error(err.error?.message || 'Could not request email verification.');
+      }
+    });
+  }
+
+  verifyAdminEmailChange() {
+    if (!/^\d{6}$/.test(this.adminEmailOtp.trim())) {
+      this.toast.warning('Enter the 6-digit verification code.');
+      return;
+    }
+
+    this.isVerifyingAdminEmail = true;
+    this.adminService.verifyEmailChange(this.adminEmailOtp.trim()).subscribe({
+      next: (res) => {
+        this.isVerifyingAdminEmail = false;
+        if (res.token && res.user) {
+          this.authService.replaceSession(res.token, res.user);
+          this.adminEmail = res.user.email;
+          this.adminNewEmail = '';
+          this.adminEmailOtp = '';
+          this.pendingAdminEmail = '';
+          this.toast.success(res.message || 'Administrator email verified and updated.');
+          this.fetchAuditLogs();
+        } else {
+          this.toast.error('The email was verified, but the refreshed session was not returned. Please sign in again.');
+        }
+      },
+      error: (err) => {
+        this.isVerifyingAdminEmail = false;
+        this.toast.error(err.error?.message || 'Email verification failed.');
+      }
+    });
+  }
+
+  cancelAdminEmailChange() {
+    this.adminService.cancelEmailChange().subscribe({
+      next: (res) => {
+        this.pendingAdminEmail = '';
+        this.adminEmailOtp = '';
+        this.adminNewEmail = '';
+        this.toast.info(res.message || 'Pending email change request cancelled.');
+      },
+      error: (err) => this.toast.error(err.error?.message || 'Could not cancel the pending email change.')
     });
   }
 
@@ -658,25 +674,37 @@ export class AdminDashboardComponent implements OnInit {
       this.toast.warning('Please enter your current and new password.');
       return;
     }
-    if (this.adminNewPassword.length < 6) {
-      this.toast.warning('New password must be at least 6 characters long.');
+    const strongPassword =
+      this.adminNewPassword.length >= 12 &&
+      /[a-z]/.test(this.adminNewPassword) &&
+      /[A-Z]/.test(this.adminNewPassword) &&
+      /\d/.test(this.adminNewPassword) &&
+      /[^A-Za-z0-9]/.test(this.adminNewPassword);
+    if (!strongPassword) {
+      this.toast.warning('Use at least 12 characters with uppercase, lowercase, number, and special character.');
       return;
     }
     if (this.adminNewPassword !== this.adminConfirmPassword) {
       this.toast.warning('New password and confirmation do not match.');
       return;
     }
+
     this.isUpdatingAdminPassword = true;
     this.adminService.updatePassword({
       currentPassword: this.adminCurrentPassword,
       newPassword: this.adminNewPassword
     }).subscribe({
-      next: () => {
+      next: (res) => {
         this.isUpdatingAdminPassword = false;
         this.adminCurrentPassword = '';
         this.adminNewPassword = '';
         this.adminConfirmPassword = '';
-        this.toast.success('Admin password rotated successfully! Keep it secure.');
+        if (res.token && res.user) {
+          this.authService.replaceSession(res.token, res.user);
+          this.toast.success(res.message || 'Admin password changed successfully. Other sessions were revoked.');
+        } else {
+          this.toast.error('Password changed, but the refreshed session was not returned. Please sign in again.');
+        }
         this.fetchAuditLogs();
       },
       error: (err) => {

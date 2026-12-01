@@ -57,7 +57,7 @@ SkillBridge 2.0 introduces a dedicated **Machine Learning Microservice** built o
    - [Step 11: Design System, Theming & Angular Signals](#step-11-design-system-theming--angular-signals)
 5. [🗂️ Project Directory Structure](#-project-directory-structure)
 6. [📡 Complete REST API Directory](#-complete-rest-api-directory)
-7. [🔑 Pre-Seeded Demo Accounts](#-pre-seeded-demo-accounts)
+7. [🔑 Demo Accounts & Super Admin Setup](#-demo-accounts--super-admin-setup)
 8. [⚡ Quick Start & Local Setup](#-quick-start--local-setup)
 9. [🧪 End-to-End Testing & Verification](#-end-to-end-testing--verification)
 10. [🚢 Production Deployment](#-production-deployment)
@@ -138,7 +138,8 @@ SkillBridge provides an end-to-end career acceleration platform:
 - **Job Moderation**: Audit all posted jobs platform-wide, view flagged/reported jobs, and delete fraudulent or scam postings.
 - **Company Verification**: One-click toggle to grant or revoke verified company badges.
 - **Scam & Content Reports Handling**: Review user-submitted complaints with target details, reporter info, and reason; mark status as `Pending`, `Resolved`, or `Dismissed`.
-- **Admin Profile & Security Suite**: Update admin profile details (Name, Email, Phone, Avatar) and securely change passwords with current-password verification.
+- **Single-owner Super Admin**: One explicitly bootstrapped project-owner account; all admin APIs enforce its database flag server-side.
+- **Admin Profile & Security Suite**: Update name and phone with password re-authentication; change login email only after OTP verification; rotate a strong password and revoke existing sessions. Sensitive changes are audit logged.
 
 ### 🔔 Notifications & Safety Reporting System
 - **Real-Time Notification Hub**: Immediate notifications for application status updates, interview schedules, and recruiter actions. Unread counter, mark as read, mark all as read, and delete.
@@ -170,7 +171,7 @@ SkillBridge provides an end-to-end career acceleration platform:
 | **Node.js** | `v18+` (Tested on `v24`) | High-performance asynchronous JavaScript server runtime. |
 | **Express.js** | `^4.21.2` | RESTful API routing, controller modularization, and middleware orchestration. |
 | **MongoDB & Mongoose** | `^8.9.5` | Document database with strict schemas, indexes, hooks, and relationships. |
-| **mongodb-memory-server** | `^10.1.3` | **Zero-config local database fallback** — spins up an in-memory Mongo instance if native MongoDB is not running. |
+| **mongodb-memory-server** | `^10.1.3` | Non-production development/test fallback only; disabled in production. |
 | **@google/genai** & **@google/generative-ai** | `^0.24.1` | Official Google Gemini SDK for LLM-powered mentor chat, ATS scoring, and mock interviews. |
 | **jsonwebtoken (JWT)** | `^9.0.2` | Stateless bearer token authentication with 7-day expiration. |
 | **bcryptjs** | `^2.4.3` | Salted password hashing (10 salt rounds) for secure user credential storage. |
@@ -190,7 +191,7 @@ SkillBridge provides an end-to-end career acceleration platform:
 1. **Repository Layout**: Segregated the repository into `frontend/` (Angular 19 SPA) and `backend/` (Node/Express REST API).
 2. **Server Initialization (`backend/server.js`)**:
    - Implemented an intelligent database connection lifecycle: attempts connecting to `process.env.MONGODB_URI`.
-   - If local MongoDB daemon is unavailable, it automatically starts `mongodb-memory-server` in-memory fallback so developers can run the app without installing MongoDB.
+   - In non-production only, it may start `mongodb-memory-server` as a local development fallback. Production never falls back to ephemeral storage and fails startup if persistent MongoDB is unreachable.
    - Automatically invokes `seedDatabase()` on startup to populate realistic demo data if collections are empty.
 3. **Express Middleware Pipeline (`backend/src/app.js`)**:
    - Configured `helmet()` for headers security, `cors()` for cross-origin authorization with the Angular frontend, `express.json()` with payload caps, and rate limiters.
@@ -545,17 +546,25 @@ SkillBridge/
 
 ---
 
-## 🔑 Pre-Seeded Demo Accounts
+## 🔑 Demo Accounts & Super Admin Setup
 
-The backend automatically creates realistic demo accounts on initial startup:
+The non-production demo seed creates student and recruiter accounts only. Demo credentials are for local development and must never be reused in production:
 
-| Role | Email | Password | Access Capabilities |
-| :--- | :--- | :--- | :--- |
-| 🎓 **Student** | `student@skillbridge.com` | `Password123!` | Student Dashboard, ATS Resume Analyzer, Resume Builder, Jobs Marketplace, Applications Tracker, Saved Jobs, AI Career Mentor, AI Mock Interviews. |
-| 💼 **Recruiter** | `recruiter@skillbridge.com` | `Password123!` | Recruiter Command Center, Post/Edit Jobs, Visual Candidate Pipeline Stepper, Talent Search, Review Candidate Resumes. |
-| 🛡️ **Admin** | `*********` | `********` | Executive Governance Console, KPI Metrics, User Suspension/Deletion, Job Moderation, Company Verification, Scam Reports Review, Admin Profile & Password Management. |
+| Role | Email | Password |
+| :--- | :--- | :--- |
+| 🎓 **Student** | `student@skillbridge.com` | `Password123!` |
+| 💼 **Recruiter** | `recruiter@skillbridge.com` | `Password123!` |
 
-> 💡 *The Sign-In page (`/login`) includes 1-click demo login buttons for each role for instant exploration.*
+**There is no pre-seeded or public default administrator account.** SkillBridge has one project-owner Super Admin. Create it explicitly using your own private credentials:
+
+1. Configure `MONGODB_URI`, `JWT_SECRET`, `SUPER_ADMIN_NAME`, `SUPER_ADMIN_EMAIL`, and `SUPER_ADMIN_PASSWORD` in `backend/.env`.
+2. Start the backend once in development so the non-production demo data can be initialized, or run `npm run seed` against a disposable local database.
+3. Stop the backend, then run `cd backend && npm run admin:bootstrap`. The command connects only to the configured persistent MongoDB database and creates/promotes the configured owner account. It does not clear user data.
+4. Start the backend again with `npm run dev`.
+
+The owner can later change their display name, phone, login email (after OTP verification), and password from **Admin → Settings**. Email-change delivery requires a Resend API key and a verified sender domain. Do not rerun bootstrap after changing the account email; the bootstrap command is for initial provisioning.
+
+> Demo seed credentials are public development fixtures. Never expose a development database or use these credentials in production.
 
 ---
 
@@ -564,8 +573,8 @@ The backend automatically creates realistic demo accounts on initial startup:
 ### Prerequisites
 - **Node.js**: v18+ (tested and verified on Node v24)
 - **npm**: v9+
-- *(Optional)* Local MongoDB on `mongodb://127.0.0.1:27017`  
-  *(Note: If local MongoDB is not installed, backend automatically falls back to an embedded in-memory MongoDB database zero-config)*
+- **MongoDB**: Local MongoDB for development or a persistent MongoDB Atlas deployment.
+  *(Non-production development may use an in-memory fallback. Production startup fails if persistent MongoDB is unavailable.)*
 
 ---
 

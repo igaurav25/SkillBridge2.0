@@ -26,7 +26,7 @@ export class AuthService {
   role = computed(() => this.currentUser()?.role || null);
   isStudent = computed(() => this.currentUser()?.role === 'student');
   isRecruiter = computed(() => this.currentUser()?.role === 'recruiter');
-  isAdmin = computed(() => this.currentUser()?.role === 'admin');
+  isAdmin = computed(() => this.currentUser()?.role === 'admin' && this.currentUser()?.isSuperAdmin === true);
 
   constructor() {
     this.loadInitialSession();
@@ -116,10 +116,13 @@ export class AuthService {
     this.router.navigate(['/login']);
   }
 
-  updatePassword(passwords: { currentPassword: string; newPassword: string }): Observable<ApiResponse> {
-    return this.http.put<ApiResponse>(`${this.API_URL}/updatepassword`, passwords).pipe(
+  updatePassword(passwords: { currentPassword: string; newPassword: string }): Observable<AuthResponse> {
+    return this.http.put<AuthResponse>(`${this.API_URL}/updatepassword`, passwords).pipe(
       tap((res) => {
-        this.toast.success(res.message || 'Password changed successfully!');
+        if (res.token && res.user) {
+          this.setSession(res.token, res.user);
+        }
+        this.toast.success(res.message || 'Password changed successfully. Other sessions have been revoked.');
       })
     );
   }
@@ -169,6 +172,10 @@ export class AuthService {
     Preferences.set({ key: 'sb_user', value: JSON.stringify(user) }).catch(() => {});
   }
 
+  replaceSession(token: string, user: User) {
+    this.setSession(token, user);
+  }
+
   private setSession(token: string, user: User) {
     this.token.set(token);
     this.currentUser.set(user);
@@ -198,8 +205,10 @@ export class AuthService {
   redirectByRole(role: string) {
     if (role === 'recruiter') {
       this.router.navigate(['/recruiter/dashboard']);
-    } else if (role === 'admin') {
+    } else if (role === 'admin' && this.isAdmin()) {
       this.router.navigate(['/admin/dashboard']);
+    } else if (role === 'admin') {
+      this.router.navigate(['/']);
     } else {
       this.router.navigate(['/student/dashboard']);
     }

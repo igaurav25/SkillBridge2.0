@@ -96,6 +96,13 @@ const login = async (req, res, next) => {
       });
     }
 
+    if (user.role === 'admin' && user.isSuperAdmin !== true) {
+      return res.status(403).json({
+        success: false,
+        message: 'This administrator account is not the registered SkillBridge project owner.',
+      });
+    }
+
     // Update streak tracking
     try {
       const now = new Date();
@@ -158,6 +165,13 @@ const getMe = async (req, res, next) => {
 // @access  Private
 const updatePassword = async (req, res, next) => {
   try {
+    if (req.user.role === 'admin') {
+      return res.status(403).json({
+        success: false,
+        message: 'Administrators must change passwords through Admin → Security Settings.',
+      });
+    }
+
     const { currentPassword, newPassword } = req.body;
 
     if (!currentPassword || !newPassword) {
@@ -184,9 +198,10 @@ const updatePassword = async (req, res, next) => {
     }
 
     user.password = newPassword;
+    user.tokenVersion = (user.tokenVersion || 0) + 1;
     await user.save();
 
-    sendTokenResponse(user, 200, res, 'Password updated successfully!');
+    sendTokenResponse(user, 200, res, 'Password updated successfully. Other sessions have been revoked.');
   } catch (err) {
     next(err);
   }
@@ -257,12 +272,27 @@ const resetPassword = async (req, res, next) => {
       });
     }
 
+    if (
+      user.role === 'admin' &&
+      (newPassword.length < 12 ||
+        !/[a-z]/.test(newPassword) ||
+        !/[A-Z]/.test(newPassword) ||
+        !/[0-9]/.test(newPassword) ||
+        !/[^A-Za-z0-9]/.test(newPassword))
+    ) {
+      return res.status(400).json({
+        success: false,
+        message: 'Administrator passwords must use at least 12 characters with uppercase, lowercase, number, and special character.',
+      });
+    }
+
     user.password = newPassword;
     user.resetPasswordToken = undefined;
     user.resetPasswordExpire = undefined;
+    user.tokenVersion = (user.tokenVersion || 0) + 1;
     await user.save();
 
-    sendTokenResponse(user, 200, res, 'Password reset successful! You are now logged in.');
+    sendTokenResponse(user, 200, res, 'Password reset successful. Other sessions have been revoked.');
   } catch (err) {
     next(err);
   }
@@ -283,6 +313,13 @@ const logout = async (req, res) => {
 // @access  Private
 const updateUserDetails = async (req, res, next) => {
   try {
+    if (req.user.role === 'admin' && (req.body.name !== undefined || req.body.email !== undefined)) {
+      return res.status(403).json({
+        success: false,
+        message: 'Administrator identity details must be changed through Admin → Security Settings.',
+      });
+    }
+
     const fieldsToUpdate = {};
     if (req.body.name && req.body.name.trim()) {
       fieldsToUpdate.name = req.body.name.trim();
