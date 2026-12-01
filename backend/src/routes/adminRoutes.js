@@ -25,10 +25,10 @@ const {
   getMLSystemMonitoring,
 } = require('../controllers/adminController');
 const { protect } = require('../middleware/authMiddleware');
-const { authorize } = require('../middleware/roleMiddleware');
+const { authorize, authorizeSuperAdmin } = require('../middleware/roleMiddleware');
 
-// All admin routes require admin role
-router.use(protect, authorize('admin'));
+// The product has one owner account; ordinary admin-role records are not sufficient.
+router.use(protect, authorize('admin'), authorizeSuperAdmin);
 
 router.get('/profile', getAdminProfile);
 router.put('/profile', updateAdminProfile);
