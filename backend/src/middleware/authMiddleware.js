@@ -37,6 +37,13 @@ const protect = async (req, res, next) => {
       });
     }
 
+    if (user.role === 'admin' && user.isSuperAdmin !== true) {
+      return res.status(403).json({
+        success: false,
+        message: 'This administrator account is not the registered SkillBridge project owner.',
+      });
+    }
+
     if (user.status === 'suspended') {
       return res.status(403).json({
         success: false,
@@ -74,7 +81,8 @@ const optionalProtect = async (req, res, next) => {
     if (
       user &&
       user.status !== 'suspended' &&
-      (decoded.tokenVersion || 0) === (user.tokenVersion || 0)
+      (decoded.tokenVersion || 0) === (user.tokenVersion || 0) &&
+      (user.role !== 'admin' || user.isSuperAdmin === true)
     ) {
       req.user = user;
     }
