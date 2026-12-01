@@ -26,7 +26,7 @@ export class AuthService {
   role = computed(() => this.currentUser()?.role || null);
   isStudent = computed(() => this.currentUser()?.role === 'student');
   isRecruiter = computed(() => this.currentUser()?.role === 'recruiter');
-  isAdmin = computed(() => this.currentUser()?.role === 'admin');
+  isAdmin = computed(() => this.currentUser()?.role === 'admin' && this.currentUser()?.isSuperAdmin === true);
 
   constructor() {
     this.loadInitialSession();
