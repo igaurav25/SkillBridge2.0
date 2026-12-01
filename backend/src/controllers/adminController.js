@@ -905,6 +905,7 @@ const requestAdminEmailChange = async (req, res, next) => {
       .update(`${admin._id}:${otp}`)
       .digest('hex');
     admin.adminEmailChangeExpiresAt = new Date(Date.now() + 10 * 60 * 1000);
+    admin.adminEmailChangeAttempts = 0;
     await admin.save({ validateBeforeSave: false });
 
     try {
@@ -945,7 +946,7 @@ const verifyAdminEmailChange = async (req, res, next) => {
       return res.status(400).json({ success: false, message: 'Enter the 6-digit verification code.' });
     }
 
-    const admin = await User.findById(req.user.id).select('+pendingAdminEmail +adminEmailChangeOtpHash +adminEmailChangeExpiresAt');
+    const admin = await User.findById(req.user.id).select('+pendingAdminEmail +adminEmailChangeOtpHash +adminEmailChangeExpiresAt +adminEmailChangeAttempts');
     if (!admin || admin.role !== 'admin') {
       return res.status(404).json({ success: false, message: 'Admin not found.' });
     }
@@ -966,7 +967,21 @@ const verifyAdminEmailChange = async (req, res, next) => {
     const hashesMatch = candidateHash.length === storedHash.length &&
       crypto.timingSafeEqual(Buffer.from(candidateHash, 'hex'), Buffer.from(storedHash, 'hex'));
     if (!hashesMatch) {
-      return res.status(400).json({ success: false, message: 'Incorrect verification code.' });
+      admin.adminEmailChangeAttempts = (admin.adminEmailChangeAttempts || 0) + 1;
+      const attemptsLeft = Math.max(0, 5 - admin.adminEmailChangeAttempts);
+      if (attemptsLeft === 0) {
+        admin.pendingAdminEmail = undefined;
+        admin.adminEmailChangeOtpHash = undefined;
+        admin.adminEmailChangeExpiresAt = undefined;
+        admin.adminEmailChangeAttempts = 0;
+      }
+      await admin.save({ validateBeforeSave: false });
+      return res.status(400).json({
+        success: false,
+        message: attemptsLeft === 0
+          ? 'Too many incorrect codes. The email change request was cancelled. Start again.'
+          : `Incorrect verification code. ${attemptsLeft} attempt(s) remaining.`,
+      });
     }
 
     const existing = await User.findOne({ email: admin.pendingAdminEmail, _id: { $ne: admin._id } }).select('_id');
@@ -980,6 +995,7 @@ const verifyAdminEmailChange = async (req, res, next) => {
     admin.pendingAdminEmail = undefined;
     admin.adminEmailChangeOtpHash = undefined;
     admin.adminEmailChangeExpiresAt = undefined;
+    admin.adminEmailChangeAttempts = 0;
     admin.tokenVersion = (admin.tokenVersion || 0) + 1;
     await admin.save();
 
@@ -996,6 +1012,26 @@ const verifyAdminEmailChange = async (req, res, next) => {
     });
 
     sendTokenResponse(admin, 200, res, 'Administrator email verified and updated. Other sessions have been revoked.');
+  } catch (err) {
+    next(err);
+  }
+};
+
+// @desc    Cancel a pending administrator email change request.
+const cancelAdminEmailChange = async (req, res, next) => {
+  try {
+    const admin = await User.findById(req.user.id).select('+pendingAdminEmail +adminEmailChangeOtpHash +adminEmailChangeExpiresAt +adminEmailChangeAttempts');
+    if (!admin || admin.role !== 'admin') {
+      return res.status(404).json({ success: false, message: 'Admin not found.' });
+    }
+
+    admin.pendingAdminEmail = undefined;
+    admin.adminEmailChangeOtpHash = undefined;
+    admin.adminEmailChangeExpiresAt = undefined;
+    admin.adminEmailChangeAttempts = 0;
+    await admin.save({ validateBeforeSave: false });
+
+    res.status(200).json({ success: true, message: 'Pending email change request cancelled.' });
   } catch (err) {
     next(err);
   }
@@ -1195,6 +1231,7 @@ module.exports = {
   updateAdminProfile,
   requestAdminEmailChange,
   verifyAdminEmailChange,
+  cancelAdminEmailChange,
   updateAdminPassword,
   getMLSystemMonitoring,
 };
