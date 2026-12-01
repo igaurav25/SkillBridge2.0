@@ -20,6 +20,7 @@ const {
   updateAdminProfile,
   requestAdminEmailChange,
   verifyAdminEmailChange,
+  cancelAdminEmailChange,
   updateAdminPassword,
   getMLSystemMonitoring,
 } = require('../controllers/adminController');
@@ -40,6 +41,7 @@ const adminEmailChangeLimiter = rateLimit({
 });
 router.post('/profile/email-change/request', adminEmailChangeLimiter, requestAdminEmailChange);
 router.post('/profile/email-change/verify', adminEmailChangeLimiter, verifyAdminEmailChange);
+router.post('/profile/email-change/cancel', adminEmailChangeLimiter, cancelAdminEmailChange);
 router.put('/password', updateAdminPassword);
 
 router.get('/stats', getAdminStats);
